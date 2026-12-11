@@ -7,7 +7,7 @@
 // |t| that grows with the number of measurements.
 //
 // Classes: differences of a MAC at its first byte and at its last (the compare and a whole unseal),
-// digits against non-digits (the hex decoder), fixed against random data (AES-128, the cipher with its
+// digits against non-digits (the hex decoder), fixed against random data (AES-256, the cipher with its
 // tweaks, HMAC), a zero key against a random one (the key schedule and the key derivation), a line of
 // ASCII against one of other scripts and against one that grows the most when it is normalised (the
 // canonical form of a phrase). The program exits 1 if some test has |t| above 10 in every one of 3
@@ -161,22 +161,22 @@ int main(int argc, char **argv)
     }, 3000 * scale);
   }
 
-  // AES-128: the key schedule of a zero key or a random key, the layer on zero data or
+  // AES-256: the key schedule of a zero key or a random key, the layer on zero data or
   // random data, both directions. The portable code, and the code for the AES instructions of the CPU
   // where the build and the CPU have them.
-  for (int hardware = 0; hardware < (Aes128::hardware_available() ? 2 : 1); hardware++) {
+  for (int hardware = 0; hardware < (Aes256::hardware_available() ? 2 : 1); hardware++) {
     const bool hw = hardware == 1;
     const int repeat = hw ? 400 : 20;
-    uint8_t zero[16] = {}, rnd[16], key[16];
-    random_bytes(rnd, 16);
-    Aes128 a;
-    check(hw ? "Aes128::setkey CPU, zero or random key" : "Aes128::setkey portable, zero or random key", [&](int cls) { memcpy(key, cls ? rnd : zero, 16); }, [&] {
+    uint8_t zero[32] = {}, rnd[32], key[32];
+    random_bytes(rnd, 32);
+    Aes256 a;
+    check(hw ? "Aes256::setkey CPU, zero or random key" : "Aes256::setkey portable, zero or random key", [&](int cls) { memcpy(key, cls ? rnd : zero, 32); }, [&] {
       for (int i = 0; i < 20; i++) a.setkey(key, hw);
     }, 2000 * scale);
     a.setkey(rnd, hw);
     std::vector<uint8_t> zdata(64, 0), rdata(64), input(64), work(64);
     random_bytes(rdata.data(), 64);
-    check(hw ? "Aes128::layer CPU, zero or random data" : "Aes128::layer portable, zero or random data", [&](int cls) { input = cls ? rdata : zdata; }, [&] {
+    check(hw ? "Aes256::layer CPU, zero or random data" : "Aes256::layer portable, zero or random data", [&](int cls) { input = cls ? rdata : zdata; }, [&] {
       for (int i = 0; i < repeat; i++) {
         memcpy(work.data(), input.data(), 64);
         a.layer(work.data(), true);
@@ -190,12 +190,12 @@ int main(int argc, char **argv)
   // Four blocks of zeros or of random data through the cipher in CBC with its tweaks, both directions,
   // and the keys of a zero key file or a random one.
   {
-    uint8_t aeskey[16], tweakkey[32], iv[16];
+    uint8_t aeskey[32], tweakkey[32], iv[16];
     random_bytes(aeskey, sizeof aeskey);
     random_bytes(tweakkey, sizeof tweakkey);
     random_bytes(iv, sizeof iv);
     const HappyAesCipher c(aeskey, tweakkey);
-    const int repeat = Aes128::hardware_available() ? 20 : 2;
+    const int repeat = Aes256::hardware_available() ? 20 : 2;
     std::vector<uint8_t> zdata(64, 0), rdata(64), input(64), work(64);
     random_bytes(rdata.data(), 64);
     check("HappyAesCipher CBC, zero or random data", [&](int cls) { input = cls ? rdata : zdata; }, [&] {

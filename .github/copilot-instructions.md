@@ -38,6 +38,5 @@ A push starts nothing. Push only when the owner asks for it.
 
 Format HappyAES 1.0.0 is frozen: its container, its labels, its key derivation and the Unicode tables of the
 phrase rules do not change. The files in `hello.haes` and `test/format-1.0.0/` are never regenerated. A change
-to the bytes on disk or their meaning is a new format with a new name and magic (src/version.h), as the move
-to AES-256 will be. The skill make-release ([skills/make-release/SKILL.md](skills/make-release/SKILL.md))
+to the bytes on disk or their meaning is a new format with a new name and magic (src/version.h). The skill make-release ([skills/make-release/SKILL.md](skills/make-release/SKILL.md))
 has the steps of a release.

@@ -20,7 +20,7 @@ struct KeyInput {
 // file or of the phrase run through Argon2, and every key here is HMAC-SHA-256 under K of a label of its
 // own and the salt, so no two of them, and no two files, share one.
 struct KeyMaterial {
-  uint8_t aeskey[16];    // the AES-128 key: the first 16 bytes of its HMAC output
+  uint8_t aeskey[32];    // the AES-256 key: the whole of its HMAC output
   uint8_t tweakkey[32];  // keys the tweaks
   uint8_t mackey[32];    // keys the tag
   uint8_t lenmask;       // masks the length byte in the padding

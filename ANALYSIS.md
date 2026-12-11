@@ -1,6 +1,6 @@
 # Mathematical analysis of HappyAES 1.0.0
 
-HappyAES writes and reads one file format, HappyAES 1.0.0: one AES-128 layer on a 128-bit block in CBC mode, with a secret tweak for every block (the XEX construction), a random salt and IV for every file, and keys, tweaks and tag from HMAC-SHA-256 under a 256-bit key $K$; a phrase gives $K$ through Argon2. This document says what the format gives an attacker, what each attack on it costs, and why the hash function of the format is SHA-256 (section 5). Everything refers to the code in [src/](src/): the cipher is [src/happyaes_cipher.cpp](src/happyaes_cipher.cpp), the derivation of the keys [src/keys.cpp](src/keys.cpp), the container [src/container.cpp](src/container.cpp) and SHA-256 with HMAC [src/sha256.cpp](src/sha256.cpp). Items marked **(tested)** are checked by a test of the suite (section 14). Classical and quantum attackers are treated side by side: each attack is costed classically first and then in the quantum models of section 2. **An attack is costed in three things, work, data and memory, and only the first of them is a number of operations** (section 2.1). Claims about the cost of an attack are heuristic arguments about a construction that nobody else has reviewed.
+HappyAES writes and reads one file format, HappyAES 1.0.0: one AES-256 layer on a 128-bit block in CBC mode, with a secret tweak for every block (the XEX construction), a random salt and IV for every file, and keys, tweaks and tag from HMAC-SHA-256 under a 256-bit key $K$; a phrase gives $K$ through Argon2. This document says what the format gives an attacker, what each attack on it costs, and why the hash function of the format is SHA-256 (section 5). Everything refers to the code in [src/](src/): the cipher is [src/happyaes_cipher.cpp](src/happyaes_cipher.cpp), the derivation of the keys [src/keys.cpp](src/keys.cpp), the container [src/container.cpp](src/container.cpp) and SHA-256 with HMAC [src/sha256.cpp](src/sha256.cpp). Items marked **(tested)** are checked by a test of the suite (section 14). Classical and quantum attackers are treated side by side: each attack is costed classically first and then in the quantum models of section 2. **An attack is costed in three things, work, data and memory, and only the first of them is a number of operations** (section 2.1). Claims about the cost of an attack are heuristic arguments about a construction that nobody else has reviewed.
 
 ## Contents
 
@@ -10,14 +10,14 @@ HappyAES writes and reads one file format, HappyAES 1.0.0: one AES-128 layer on 
 3. [The security argument: keys and tweaks from all bits of K](#3-the-security-argument-keys-and-tweaks-from-all-bits-of-k)
 4. [Key search](#4-key-search)
 5. [The choice of x: why HMAC-SHA-256](#5-the-choice-of-x-why-hmac-sha-256)
-    - [5.1 Requirement 1: a key that already serves AES-256](#51-requirement-1-a-key-that-already-serves-aes-256)
+    - [5.1 Requirement 1: a key as long as the AES key](#51-requirement-1-a-key-as-long-as-the-aes-key)
     - [5.2 Requirement 2: the quantum level of AES-256](#52-requirement-2-the-quantum-level-of-aes-256)
     - [5.3 Requirement 3: a key as long as the output of HMAC](#53-requirement-3-a-key-as-long-as-the-output-of-hmac)
     - [5.4 Requirement 4: the tag](#54-requirement-4-the-tag)
     - [5.5 Requirement 5: one output, one use](#55-requirement-5-one-output-one-use)
     - [5.6 Conclusion: x = 256](#56-conclusion-x--256)
 6. [Attacks on HMAC-SHA-256](#6-attacks-on-hmac-sha-256)
-7. [Attacks on the single AES-128 layer and the tweak](#7-attacks-on-the-single-aes-128-layer-and-the-tweak)
+7. [Attacks on the single AES-256 layer and the tweak](#7-attacks-on-the-single-aes-256-layer-and-the-tweak)
     - [7.1 What a file shows of AES](#71-what-a-file-shows-of-aes)
     - [7.2 Why the tweak closes the door to structural attacks](#72-why-the-tweak-closes-the-door-to-structural-attacks)
     - [7.3 What one layer does not give](#73-what-one-layer-does-not-give)
@@ -28,12 +28,12 @@ HappyAES writes and reads one file format, HappyAES 1.0.0: one AES-128 layer on 
 8. [Equal plaintext blocks](#8-equal-plaintext-blocks)
 9. [Mode properties and key derivation](#9-mode-properties-and-key-derivation)
 10. [The phrase: Argon2i and Argon2id with 2 GiB](#10-the-phrase-argon2i-and-argon2id-with-2-gib)
-11. [AES-128, and the move to AES-256](#11-aes-128-and-the-move-to-aes-256)
+11. [AES-256](#11-aes-256)
     - [11.1 The cipher and this implementation](#111-the-cipher-and-this-implementation)
-    - [11.2 What is known about AES-128](#112-what-is-known-about-aes-128)
+    - [11.2 What is known about AES-256](#112-what-is-known-about-aes-256)
     - [11.3 How each property meets this scheme](#113-how-each-property-meets-this-scheme)
-    - [11.4 What the scheme needs from AES-128](#114-what-the-scheme-needs-from-aes-128)
-    - [11.5 The key expansion, and AES-256 in a later format](#115-the-key-expansion-and-aes-256-in-a-later-format)
+    - [11.4 What the scheme needs from AES-256](#114-what-the-scheme-needs-from-aes-256)
+    - [11.5 The key expansion](#115-the-key-expansion)
 12. [Summary of the attacks: work, data and memory](#12-summary-of-the-attacks-work-data-and-memory)
 13. [What is not covered](#13-what-is-not-covered)
 14. [Where the figures come from](#14-where-the-figures-come-from)
@@ -46,17 +46,17 @@ HappyAES writes and reads one file format, HappyAES 1.0.0: one AES-128 layer on 
 
 $K$ is 256 bits: the four keys of 16 hexadecimal digits of a key file, or 32 bytes of the output of Argon2 for a phrase (section 10). With $\mathrm{H}_X$ for HMAC-SHA-256 ([RFC 2104](#ref-rfc-2104), [FIPS 180-4](#ref-fips-180-4)) under the key $X$ and the 16-byte salt from the header of the file, the keys of a file are
 
-$$k = \mathrm{H}_K\big(\text{"HappyAES 1.0.0 aes"}\,\|\,\text{salt}\big)_{0..15},\qquad
+$$k = \mathrm{H}_K\big(\text{"HappyAES 1.0.0 aes"}\,\|\,\text{salt}\big),\qquad
 K_{tw} = \mathrm{H}_K\big(\text{"HappyAES 1.0.0 tweak"}\,\|\,\text{salt}\big),$$
 
 $$K_{mac} = \mathrm{H}_K\big(\text{"HappyAES 1.0.0 mac"}\,\|\,\text{salt}\big),\qquad
 \lambda = \mathrm{H}_K\big(\text{"HappyAES 1.0.0 pad"}\,\|\,\text{salt}\big)_{0}:$$
 
-the AES-128 key $k$ is the first 16 bytes of its output, the tweak key $K_{tw}$ and the MAC key $K_{mac}$ are 32 bytes each, and the mask $\lambda$ of the length byte of the padding is the first byte of its output. The tweaks of the blocks $2j$ and $2j+1$ are the two halves of one output under the tweak key:
+the AES-256 key $k$, the tweak key $K_{tw}$ and the MAC key $K_{mac}$ are 32 bytes each, a whole output, and the mask $\lambda$ of the length byte of the padding is the first byte of its output. The tweaks of the blocks $2j$ and $2j+1$ are the two halves of one output under the tweak key:
 
 $$T_{2j}\,\|\,T_{2j+1} = \mathrm{H}_{K_{tw}}\big(\text{"HappyAES 1.0.0 block"}\,\|\,j\big),$$
 
-with $j$ as 8 bytes, most significant first. Let $E_k$ be AES-128 ([FIPS 197](#ref-fips-197)) under $k$. For the padded plaintext blocks $m_0,\dots,m_{n-1}$ of 16 bytes:
+with $j$ as 8 bytes, most significant first. Let $E_k$ be AES-256 ([FIPS 197](#ref-fips-197)) under $k$. For the padded plaintext blocks $m_0,\dots,m_{n-1}$ of 16 bytes:
 
 $$u_i = m_i\oplus c_{i-1},\qquad c_i = E_k(u_i\oplus T_i)\oplus T_i,\qquad c_{-1} = \mathrm{IV}.$$
 
@@ -84,7 +84,7 @@ flowchart LR
     m["m_i (16 B)"] --> X1(("XOR"))
     C["c_(i-1) or IV"] --> X1
     T["T_i"] --> X1
-    X1 --> L["AES-128 under k"]
+    X1 --> L["AES-256 under k"]
     L --> X2(("XOR"))
     T --> X2
     X2 --> CI["c_i"]
@@ -122,7 +122,7 @@ Three settings are used throughout:
 | guesses of $K$ | 9 SHA-256 compressions each | the attacker's, and he may have any number of them |
 | blocks of a file | about $2^{46.4}$ a year on one core | the key holder's, and it is the only one |
 | $2^{64}$ blocks of one file, 256 EiB, the birthday bound of a 128-bit block (section 7.5) | about $2^{17.6}$ years of one core, some 200 000 years | the key holder's |
-| $2^{128}$ blocks of one file, $2^{132}$ bytes, what a linear distinguisher on AES-128 needs (section 7.3) | about $2^{81.6}$ years of one core | the key holder's |
+| $2^{128}$ blocks of one file, $2^{132}$ bytes, what a linear distinguisher on AES-256 needs (section 7.3) | about $2^{81.6}$ years of one core | the key holder's |
 
 The attacker multiplies the first row by the machines he has, and nobody multiplies the others. A file is read into memory as a whole (section 9), so a file of one key holder holds what that machine's RAM holds, many orders of magnitude below $2^{64}$ blocks.
 
@@ -131,7 +131,7 @@ The attacker multiplies the first row by the machines he has, and nobody multipl
 **Where data has decided.**
 
 - *A block of 64 bits.* In the usual modes equal blocks appear after about $2^{32}$ blocks under one key, 32 GiB, whatever the length of the key. That much data can be had, and there it is the data that sets the limit of the cipher (the Sweet32 attack, [Bhargavan and Leurent](#ref-bhargavan-leurent-2016)). The block of AES has 128 bits, and the same limit lies at $2^{64}$ blocks (section 7.5).
-- *AES-128.* The biclique attack takes $2^{126.1}$ computations, less than a factor of four below the key search, and $2^{88}$ chosen texts, $2^{92}$ bytes under one key, where the search needs a few known blocks ([Bogdanov, Khovratovich and Rechberger](#ref-bogdanov-2011); section 11.2). In this format no input or output of AES is ever visible, so neither the search nor the biclique attack has its data (section 7.1).
+- *AES-256.* The biclique attack takes $2^{254.4}$ computations, less than a factor of four below the key search, and $2^{40}$ chosen texts under one key, where the search needs a few known blocks ([Bogdanov, Khovratovich and Rechberger](#ref-bogdanov-2011); section 11.2). The related-key attack takes $2^{99.5}$ time and as many texts under four keys in a known relation ([Biryukov and Khovratovich](#ref-biryukov-khovratovich-2009); section 11.5): there the data is what decides, because no key holder encrypts under keys that an attacker relates. In this format no input or output of AES is ever visible and the AES keys are independent outputs of a PRF, so none of these attacks has its data (sections 7.1 and 11.3).
 
 **A quantum computer lowers the work and not the data.**
 
@@ -166,20 +166,20 @@ Under the PRF assumption AES is therefore not what an attacker has to break. It 
 
 - **The PRF assumption.** The generic attacks on HMAC-SHA-256 are a search over its 256-bit key and collisions in its 256-bit chaining state, which need about $2^{128}$ queries under one key. A file of $n$ blocks makes four queries under $K$, $\lceil n/2\rceil$ under its tweak key and one under its MAC key. Section 6 lists the published attacks on HMAC-SHA-256 and what each of them needs.
 - **One use per tweak.** The tweak depends on the salt and on the block index. The salt has 128 bits, so two files made with one key file share a salt with probability $2^{-128}$ per pair, and about $2^{64}$ files are needed before one such pair is expected. What a shared salt gives is in section 7.4.
-- **One layer.** Behind the tweak stands one AES-128 layer and nothing else. If a tweak were ever used twice, the blocks concerned would be protected by AES-128 alone (section 7.4).
+- **One layer.** Behind the tweak stands one AES-256 layer and nothing else. If a tweak were ever used twice, the blocks concerned would be protected by AES-256 alone (section 7.4).
 
 ## 4. Key search
 
 With no partial-key test (section 3), the generic attack is a search over the whole key, and for a quantum attacker Grover over it:
 
-| | AES-256 | HappyAES 1.0.0, key file | AES-128 on its own |
-|---|---|---|---|
-| Key bits | 256 | 256: $K$, the key of HMAC-SHA-256 | 128 |
-| Guesses, classical | $2^{256}$ | $2^{256}$ | $2^{128}$ |
-| Grover iterations | $2^{128}$ | $2^{128}$ | $2^{64}$ |
-| Cost per guess or iteration | one AES-256 | the tag check: HMAC-SHA-256 for the MAC key and over the file, 9 SHA-256 compressions for the smallest file (section 5.6). The cipher is not needed | one AES-128 |
-| Data | a few known blocks | one file, any file made with the key file | a few known blocks |
-| Memory | the round keys | a SHA-256 state and a message block, a few hundred bytes | the round keys |
+| | AES-256 | HappyAES 1.0.0, key file |
+|---|---|---|
+| Key bits | 256 | 256: $K$, the key of HMAC-SHA-256 |
+| Guesses, classical | $2^{256}$ | $2^{256}$ |
+| Grover iterations | $2^{128}$ | $2^{128}$ |
+| Cost per guess or iteration | one AES-256 | the tag check: HMAC-SHA-256 for the MAC key and over the file, 9 SHA-256 compressions for the smallest file (section 5.6). The cipher is not needed |
+| Data | a few known blocks | one file, any file made with the key file |
+| Memory | the round keys | a SHA-256 state and a message block, a few hundred bytes |
 
 AES-256 key search is [NIST](#ref-nist-pqc)'s reference for its highest post-quantum category (category 5); HappyAES with a key file of random keys stands at the same $2^{128}$ Grover iterations.
 
@@ -188,7 +188,7 @@ Where the quantum bound of the whole scheme lies:
 | Part | Quantum cost | Reason |
 |---|---|---|
 | $K$ | $2^{128}$ iterations | Grover on 256 bits; every key of a file is an output of HMAC under $K$ (section 3) |
-| The AES key of a file | $2^{128}$ iterations | no input or output of AES is seen, so a test of a guess of the 128-bit AES key needs the 128-bit input of AES as well: a search over 256 bits (section 7.1) |
+| The AES key of a file | $2^{192}$ iterations | no input or output of AES is seen, so a test of a guess of the 256-bit AES key needs the 128-bit input of AES as well: a search over 384 bits (section 7.1) |
 | MAC key | $2^{128}$ iterations | a 256-bit key, an output of HMAC under $K$ |
 | Tag forgery | $2^{128}$ iterations | 256-bit tag; the classical forgery attacks and what they need are in section 6 |
 | **Whole scheme, key file** | **about $2^{128}$** | the level of AES-256 |
@@ -201,13 +201,13 @@ Where the quantum bound of the whole scheme lies:
 
 Every key of a file, every tweak and the tag are outputs of one function, HMAC-SHA-$x$. This section sets out what the format asks of it and why $x = 256$.
 
-### 5.1 Requirement 1: a key that already serves AES-256
+### 5.1 Requirement 1: a key as long as the AES key
 
-HappyAES 1.0.0 encrypts with AES-128. A later format will encrypt with AES-256 (section 11.5), and key files and phrases are to carry over to it unchanged. The key $K$ of the format must therefore already be long enough for AES-256: $|K|\ge 256$ bits. A shorter $K$ would cap AES-256 at $|K|$ bits, because every key of a file is a function of $K$ and a search over $K$ finds them all. With $|K| = 256$ the key file of four keys of 16 hexadecimal digits and the 32 bytes of the output of Argon2 serve AES-128 in this format and AES-256 in the next one.
+HappyAES 1.0.0 encrypts with AES-256. The key $K$ of the format must therefore be at least as long as the AES key: $|K|\ge 256$ bits. A shorter $K$ would cap AES-256 at $|K|$ bits, because every key of a file is a function of $K$ and a search over $K$ finds them all. With $|K| = 256$ the key file of four keys of 16 hexadecimal digits and the 32 bytes of the output of Argon2 match the key of AES-256.
 
 ### 5.2 Requirement 2: the quantum level of AES-256
 
-Against a quantum computer, Grover's search over a 256-bit $K$ takes about $2^{128}$ evaluations, the level of AES-256 and of [NIST](#ref-nist-pqc)'s category 5. 256 bits is therefore the smallest $K$ that does not fall below AES-256. A longer $K$ would raise the level of the key search above that of AES-256, which the later format cannot pass on: its AES-256 key is searched in $2^{128}$ Grover iterations whatever $K$ is.
+Against a quantum computer, Grover's search over a 256-bit $K$ takes about $2^{128}$ evaluations, the level of AES-256 and of [NIST](#ref-nist-pqc)'s category 5. 256 bits is therefore the smallest $K$ that does not fall below AES-256. A longer $K$ would raise the level of the search for $K$ above that of AES-256, which the format cannot pass on: behind a tweak used twice (section 7.4) the AES-256 key is searched in $2^{128}$ Grover iterations whatever $K$ is.
 
 ### 5.3 Requirement 3: a key as long as the output of HMAC
 
@@ -225,7 +225,7 @@ The data of the forgery is $2^{128}$ tags under one key, and the format gives on
 
 ### 5.5 Requirement 5: one output, one use
 
-One output of HMAC-SHA-256 is 32 bytes: exactly one AES-256 key, or the tweaks of two blocks of 16 bytes. No output is cut into pieces of different use. In this format the AES-128 key is the first 16 bytes of its output and the mask of the length byte the first byte of its output; the rest of those two outputs is not used. In the later format the AES-256 key is the whole output under the same kind of label.
+One output of HMAC-SHA-256 is 32 bytes: exactly one AES-256 key, or the tweaks of two blocks of 16 bytes. No output is cut into pieces of different use. The AES-256 key is the whole output under its label, and the mask of the length byte is the first byte of its output; the rest of that output is not used.
 
 | | HMAC-SHA-256 | HMAC-SHA-512/256 | HMAC-SHA-384 | HMAC-SHA-512 |
 |---|---|---|---|---|
@@ -313,7 +313,7 @@ The proofs named above ask of the compression function that it is a pseudorandom
 
 **Taken together.** The cheapest published attack on HMAC-SHA-256 that reaches the content of a file is the key search of section 4: $2^{256}$ guesses, or $2^{128}$ Grover iterations, with one file and a few hundred bytes of memory. Everything published below that figure is a forgery or a distinguisher. **It needs tagged messages of about $2^{128}$ SHA-256 blocks or more under one MAC key, with messages of the attacker's choice among them, or else a quantum oracle for the keyed function. The format gives one tag per MAC key, on a message that nobody can choose.**
 
-## 7. Attacks on the single AES-128 layer and the tweak
+## 7. Attacks on the single AES-256 layer and the tweak
 
 The published quantum results that this section uses, known here from their abstracts unless stated otherwise:
 
@@ -331,9 +331,9 @@ $$x\oplus E_k(x) = m_i\oplus c_{i-1}\oplus c_i \qquad\text{for an unknown } x = 
 
 That is all. The consequences, each with its three costs:
 
-- **The AES key cannot be searched on its own.** To test a guess of $k$ against one block, the attacker has to find an $x$ with $x\oplus E_k(x)$ equal to the known value, a search over about $2^{128}$ values of $x$ for every guess. One block does not even decide: for a wrong key such an $x$ exists with probability about $1 - 1/e$, as for any random function, so about 200 known blocks are needed before $2^{128}$ wrong keys are all excluded. **Work**: about $2^{128}$ guesses of $k$ times $2^{128}$ for each, $2^{256}$, the cost of the search for $K$; for Grover a search over the 256 bits of $k$ and $x$ together, $2^{128}$ iterations. **Data**: about 200 known blocks of one file. **Memory**: negligible.
+- **The AES key cannot be searched on its own.** To test a guess of $k$ against one block, the attacker has to find an $x$ with $x\oplus E_k(x)$ equal to the known value, a search over about $2^{128}$ values of $x$ for every guess. One block does not even decide: for a wrong key such an $x$ exists with probability about $1 - 1/e$, as for any random function, so about 390 known blocks are needed before $2^{256}$ wrong keys are all excluded. **Work**: about $2^{256}$ guesses of $k$ times $2^{128}$ for each, $2^{384}$, far above the search for $K$; for Grover a search over the 384 bits of $k$ and $x$ together, $2^{192}$ iterations. **Data**: about 390 known blocks of one file. **Memory**: negligible.
 - **The tweaks stay hidden.** To learn $T_i$ the attacker would need $y_i$, which means inverting $y\mapsto E_k(y)\oplus y$ without $k$. So no output of HMAC-SHA-256 under $K$ or under the tweak key ever reaches him: he sees only what AES makes of them. Compare two simpler constructions: HMAC output XORed onto the data would give a byte of HMAC output for every known byte of plaintext, and a linear map in place of AES would let $c_i\oplus x_i = (E\oplus\mathrm{id})\,y_i$ be solved for $y_i$ and so for $T_i$. Under the PRF assumption this adds nothing; it matters only if HMAC-SHA-256 has a property that needs known outputs to be used, and none is known (section 6).
-- **No known pair of $E_k$.** Every known plaintext block is a known pair of $E_i$, an instance that encrypts nothing else. The attacks on AES-128 of section 11.2 need pairs of $E_k$ itself, and a file has none.
+- **No known pair of $E_k$.** Every known plaintext block is a known pair of $E_i$, an instance that encrypts nothing else. The attacks on AES-256 of section 11.2 need pairs of $E_k$ itself, and a file has none.
 
 ### 7.2 Why the tweak closes the door to structural attacks
 
@@ -350,22 +350,22 @@ This depends on the salt and the IV being fresh for every encryption, which [src
 
 ### 7.3 What one layer does not give
 
-**The leak is the equal-mask correlations of AES-128.** For a mask $\alpha$, $\alpha\cdot F(y_i)$ is biased by the correlation $c_\alpha$ of $\alpha\cdot y\oplus\alpha\cdot E_k(y)$ (section 3). If AES-128 under the key of a file behaves as a random permutation, the expected square of such a correlation is about $2^{-128}$, so a typical $|c_\alpha|$ is about $2^{-64}$. To see a correlation $c$ takes about $c^{-2}$ samples: **$2^{128}$ known blocks under one AES key, and the AES key of a file encrypts that one file.** The design of AES puts every linear trail over four rounds below a correlation of $2^{-75}$ (section 11.2), so no single trail through the ten rounds comes near $2^{-64}$. Even with the data, the result would be a distinguisher on one file, not a key and not a plaintext.
+**The leak is the equal-mask correlations of AES-256.** For a mask $\alpha$, $\alpha\cdot F(y_i)$ is biased by the correlation $c_\alpha$ of $\alpha\cdot y\oplus\alpha\cdot E_k(y)$ (section 3). If AES-256 under the key of a file behaves as a random permutation, the expected square of such a correlation is about $2^{-128}$, so a typical $|c_\alpha|$ is about $2^{-64}$. To see a correlation $c$ takes about $c^{-2}$ samples: **$2^{128}$ known blocks under one AES key, and the AES key of a file encrypts that one file.** The design of AES puts every linear trail over four rounds below a correlation of $2^{-75}$ (section 11.2), so no single trail through the fourteen rounds comes near $2^{-64}$. Even with the data, the result would be a distinguisher on one file, not a key and not a plaintext.
 
-**There is no second line of defence.** The format has one AES layer and nothing behind it. Should the tweak ever fail, through a repeated salt (section 7.4) or through a fault in an implementation that drops it, the blocks concerned are protected by AES-128 alone:
+**There is no second line of defence.** The format has one AES layer and nothing behind it. Should the tweak ever fail, through a repeated salt (section 7.4) or through a fault in an implementation that drops it, the blocks concerned are protected by AES-256 alone:
 
 | | Work | Data | Memory |
 |---|---|---|---|
-| AES-128 in CBC without the tweak: key search | $2^{128}$; $2^{64}$ Grover iterations | a known block | the round keys |
-| the same with the biclique attack | $2^{126.1}$ | $2^{88}$ chosen texts under one key | $2^{8}$ |
+| AES-256 in CBC without the tweak: key search | $2^{256}$; $2^{128}$ Grover iterations | a known block | the round keys |
+| the same with the biclique attack | $2^{254.4}$ | $2^{40}$ chosen texts under one key | $2^{8}$ |
 
-Behind the tweak, $2^{128}$ is a work figure without a data figure to raise it. The format therefore does not allow the tweak or the randomisation to be switched off, and the tests check that two encryptions share neither salt, IV nor first block **(tested)**.
+Behind the tweak, $2^{256}$ is a work figure without a data figure to raise it, the same work as the search for $K$. The format therefore does not allow the tweak or the randomisation to be switched off, and the tests check that two encryptions share neither salt, IV nor first block **(tested)**.
 
 ### 7.4 A tweak used twice
 
 A tweak is used twice only when two files have the same AES key and the same tweak key, which needs two files made with one key file and the same random salt of 128 bits. Among $N$ files of one key file that happens with probability about $N^2/2^{129}$: about $2^{-65}$ for $2^{32}$ files, and an even chance near $2^{64}$ files. In phrase mode the salt enters Argon2 as well, and two files share a $K$ only with the same phrase and the same salt.
 
-If it happened, the two files would share every key and every tweak, and their IVs would differ. Blocks at equal positions would then be two texts of one instance $E_i$, with an input difference $\Delta u$ that the attacker knows with known plaintext and an output difference $\Delta c$ that he sees: a known pair of differences of AES-128 under one key. Those blocks lie behind AES-128 alone, **about $2^{128}$ work classically and $2^{64}$ Grover iterations**, with the two files as data and negligible memory. The two files also share the MAC key, so two tags under one key exist. Equal plaintext blocks at equal positions with equal chain values would show as equal ciphertext blocks.
+If it happened, the two files would share every key and every tweak, and their IVs would differ. Blocks at equal positions would then be two texts of one instance $E_i$, with an input difference $\Delta u$ that the attacker knows with known plaintext and an output difference $\Delta c$ that he sees: a known pair of differences of AES-256 under one key. Those blocks lie behind AES-256 alone, **about $2^{256}$ work classically and $2^{128}$ Grover iterations**, with the two files as data and negligible memory. The two files also share the MAC key, so two tags under one key exist. Equal plaintext blocks at equal positions with equal chain values would show as equal ciphertext blocks.
 
 ### 7.5 Equal AES inputs within one file
 
@@ -375,10 +375,10 @@ The same holds for equal ciphertext blocks. In plain CBC, $c_i = c_j$ shows $m_i
 
 ### 7.6 Simon-type attacks on the tweak
 
-For a fixed block index $i$, $E_i(x) = E_k(x\oplus T_i)\oplus T_i$ is an FX construction around AES-128 with the same whitening on both sides. Each known period-finding attack needs a shape and a number of queries to one instance:
+For a fixed block index $i$, $E_i(x) = E_k(x\oplus T_i)\oplus T_i$ is an FX construction around AES-256 with the same whitening on both sides. Each known period-finding attack needs a shape and a number of queries to one instance:
 
 - **Even-Mansour** ([Kuwakado and Morii 2012](#ref-kuwakado-morii-2012); offline version in Q1 by [Bonnetain et al. 2019](#ref-bonnetain-2019-offline)): $E(x) = P(x\oplus k_1)\oplus k_2$ with $P$ public. Here AES is keyed. Not applicable.
-- **FX, Grover meets Simon** ([Leander and May 2017](#ref-leander-may-2017)), Q2: for the right guess of the 128-bit AES key $k$, the function $x\mapsto E_i(x)\oplus E_k(x)$ has the period $T_i$, so a Grover search over $k$ with [Simon](#ref-simon-1997) inside would find $k$ in about $2^{64}$ iterations, each with about 128 superposition queries to the one instance $E_i$, and then $T_i$. **Work**: about $2^{64}$ Grover iterations. **Data**: superposition queries to one instance, about $2^{71}$ in all. **Memory**: the qubits of the circuit. That data does not exist for files: an instance encrypts one classical block, files are made by the owner's machine only, and a superposition query to the encryption would carry a fresh salt and so a fresh AES key and fresh tweaks. One query reaches a function that is never queried again, and Simon needs $O(n)$ queries to one function.
+- **FX, Grover meets Simon** ([Leander and May 2017](#ref-leander-may-2017)), Q2: for the right guess of the 256-bit AES key $k$, the function $x\mapsto E_i(x)\oplus E_k(x)$ has the period $T_i$, so a Grover search over $k$ with [Simon](#ref-simon-1997) inside would find $k$ in about $2^{128}$ iterations, each with about 128 superposition queries to the one instance $E_i$, and then $T_i$. **Work**: about $2^{128}$ Grover iterations. **Data**: superposition queries to one instance, about $2^{135}$ in all. **Memory**: the qubits of the circuit. That data does not exist for files: an instance encrypts one classical block, files are made by the owner's machine only, and a superposition query to the encryption would carry a fresh salt and so a fresh AES key and fresh tweaks. One query reaches a function that is never queried again, and Simon needs $O(n)$ queries to one function.
 - **Offline Simon in Q1** ([Bonnetain et al. 2019](#ref-bonnetain-2019-offline)): trades about $2^{n/3}$ classical queries to one FX instance, $2^{43}$ for $n = 128$, for a Grover search over the inner key with Simon reusing the stored queries. **Data**: $2^{43}$ texts of one instance. The format gives one.
 - **Independent tweaks, not a geometric sequence.** XTS derives its tweaks as $\Delta_0\cdot\alpha^i$ in $\mathrm{GF}(2^{128})$, so consecutive tweaks are related by a public linear map. Here every $T_i$ is a PRF output, so no linear relation between $T_i$ and $T_j$ exists for Simon to exploit across indices (section 9).
 - **Period finding on the mode.** [Kaplan et al.](#ref-kaplan-2016-period) break CBC-MAC and GCM by constructing a function of the message that is periodic in a key-dependent value. CBC encryption with a fresh random IV per query is not such a function, and here each query also has a fresh salt.
@@ -421,8 +421,8 @@ What the Q2 security of the deployed scheme then rests on is that $E_i$ behaves 
 | Repeated blocks | Equal plaintext blocks give unrelated ciphertext blocks (section 8) **(tested)**. |
 | Full-block collisions | about $2^{64}$ blocks in one file for an even chance, and the tweak masks even that leak (section 7.5). |
 | Data ceiling | The program reads the whole file into memory, so the practical limit per file is RAM. |
-| Timing of the cipher | AES-128 is either the AES instructions of the CPU (AES-NI on x86-64, the ARMv8 Cryptography Extensions on arm64), chosen at run time, or the bitsliced portable code ([src/aes.cpp](src/aes.cpp)) with no table, no branch and no memory address that depends on key or data. Both give the same bytes **(tested)**. On arm64 the data-independent timing mode (DIT) is switched on where the CPU has it. Encryption and decryption time depends only on the size of the file. |
-| Cost | One AES-128 encryption per block, one HMAC-SHA-256 call per two blocks for the tweaks (two compressions with the pad states computed once), a quarter of a compression per block for the tag, and three XORs of 16 bytes per block. |
+| Timing of the cipher | AES-256 is either the AES instructions of the CPU (AES-NI on x86-64, the ARMv8 Cryptography Extensions on arm64), chosen at run time, or the bitsliced portable code ([src/aes.cpp](src/aes.cpp)) with no table, no branch and no memory address that depends on key or data. Both give the same bytes **(tested)**. On arm64 the data-independent timing mode (DIT) is switched on where the CPU has it. Encryption and decryption time depends only on the size of the file. |
+| Cost | One AES-256 encryption per block, one HMAC-SHA-256 call per two blocks for the tweaks (two compressions with the pad states computed once), a quarter of a compression per block for the tag, and three XORs of 16 bytes per block. |
 | Memory hygiene (Linux) | Core dumps are off (`RLIMIT_CORE` 0) and the process is not dumpable (`PR_SET_DUMPABLE` 0), so a crash leaves no core file and processes of the same user cannot read its memory. Every buffer that holds data or a secret is wiped by its allocator before it is released, so growth leaves no stale copy; blocks of 64 KiB and more get a mapping of their own that is excluded from core dumps (`MADV_DONTDUMP`). The key file and the phrase are read without stdio into locked memory (`mlock`, as far as `RLIMIT_MEMLOCK` allows) that is wiped. Keys, round keys, the keyed HMAC states and the KDF intermediates are wiped in destructors, on error paths too: a failure is an exception that unwinds to `main`, so the destructors run. A window of the stack is locked and wiped before the program ends (`lock_stack`, `scrub_stack`), and the process ends with `_exit`. The 2 GiB of Argon2 are a `memfd_secret` mapping when the kernel has it (Linux 5.14 and later) and the limits allow, which the kernel never swaps and removes from its own direct map; otherwise they are locked with `mlock` where the limit allows, and else they can be swapped out, which `requirelock` or `HAPPYAES_REQUIRE_LOCK=1` makes error 15. The residue scan of the end-to-end test searches the memory of the exited process, after encryption, decryption and a failed authentication: the phrase, the text and bytes of the key file, the plaintext, and for a container the AES key and its round keys, the tweak key and its keyed HMAC state, the MAC key and the tweaks of the first two blocks are found nowhere, and a control mark on the heap and on the stack is found **(tested)**. Root, a debugger with the rights for it and hibernation, which writes all RAM to disk, are outside what any of this stops; encrypted swap closes the gap of a table that is not locked. |
 | CRC-32 (e-mail form) | Unkeyed, detects damage in transmission only. The HMAC is the authentication. |
 
@@ -430,10 +430,10 @@ What the Q2 security of the deployed scheme then rests on is that $E_i$ behaves 
 
 - **All four keys from all of $K$.** $k$, $K_{tw}$, $K_{mac}$ and $\lambda$ are outputs of HMAC-SHA-256 under the 32 bytes of $K$ at four inputs that differ in the label, each with the salt. Every key depends on every bit of $K$ and on the salt; two files never share a key unless they share a salt (section 7.4). The keys are checked against an implementation that shares no code with the program **(tested)**.
 - **Separate keys.** $K$ keys HMAC and nothing else. AES gets an output of HMAC, tweaks and tag are computed under two further outputs. No key bytes are used by two primitives, and a key of one use says nothing about the key of another under the PRF assumption.
-- **The key file.** Four keys of 16 hexadecimal digits, one per line, the first word of a line; the rest of the line is a comment, empty lines and lines that start with `;` are skipped, and what follows the fourth key is not read. All 256 bits count. Decoding a digit has no branch and no table index that depends on it (`hex_digit`) **(tested)**. A key file that cannot be read this way is error 5, which names the file and never its contents. The same key file serves the AES-256 of a later format (section 11.5).
+- **The key file.** Four keys of 16 hexadecimal digits, one per line, the first word of a line; the rest of the line is a comment, empty lines and lines that start with `;` are skipped, and what follows the fourth key is not read. All 256 bits count. Decoding a digit has no branch and no table index that depends on it (`hex_digit`) **(tested)**. A key file that cannot be read this way is error 5, which names the file and never its contents.
 - **The cost of the derivation.** Ten compressions of SHA-256 for a file: two for the key pads of $K$ and two for each of the four keys.
 
-**The per-block tweak.** The tweak is the XEX construction ([Rogaway, 2004](#ref-rogaway-2004); the core of [XTS](#ref-ieee-1619)) around AES-128: $E_i(x) = E_k(x\oplus T_i)\oplus T_i$ with $T_i$ a PRF output of the key, the salt and the block index. The choices behind it:
+**The per-block tweak.** The tweak is the XEX construction ([Rogaway, 2004](#ref-rogaway-2004); the core of [XTS](#ref-ieee-1619)) around AES-256: $E_i(x) = E_k(x\oplus T_i)\oplus T_i$ with $T_i$ a PRF output of the key, the salt and the block index. The choices behind it:
 
 - **Same mask on both sides.** With $E_k = \mathrm{id}$ the masks would cancel and the scheme would output $u_i$ in clear, so AES is necessary. Because every mask is used once, the scheme asks of AES only that $E_k(y)\oplus y$ at a secret random $y$ looks random (section 3). A construction that masked one side only would be HMAC output XORed onto the data and would show that output to anyone with known plaintext; with both sides masked an attacker sees $E_k(y)\oplus y$ and never a $T_i$ (section 7.1).
 - **Secret, not public, masks.** A public value for every block (a counter, a hash of the index) would leave the input and output differences of AES known to the attacker and change nothing. The mask must be a PRF of the key.
@@ -443,7 +443,7 @@ What the Q2 security of the deployed scheme then rests on is that $E_i$ behaves 
 - **Domain separation.** Every use of HMAC under one key has a label of its own: the name of the format and a word (`aes`, `tweak`, `mac`, `pad` under $K$, `block` under the tweak key). No two uses under one key ever have the same input, and a later format with another name in its labels gives the same key file unrelated keys.
 - **Chaining kept.** CBC inside the tweak costs one XOR and makes $c_i$ depend on the whole prefix of the message (section 8).
 
-**Constant-time verification (tested, not proved).** The tests with the label `constant-time` check, for AES-128 (the portable code: key expansion and encryption, both directions), SHA-256, HMAC, BLAKE2b, the comparison of tags, `hex_digit`, the derivation of the keys, the cipher, `pad16`, `seal`, Argon2i and the canonical form of a phrase: (1) with Valgrind's Memcheck, secrets marked as uninitialised, that no conditional jump and no memory address depends on them, with g++ and clang++ at -O0, -O2 and -O3, and that a deliberate leak is caught (`ct_valgrind`, `ct_valgrind_detects_a_leak`); (2) that `hex_digit` has no conditional branch and the functions that make the canonical form of a phrase no division instruction (`ct_branches`); (3) with `HAPPYAES_TIMING_TESTS=ON`, a statistical timing test ([Welch's t](#ref-welch), fixed against random inputs) that fails when $|t| > 10$ in all three rounds (`ct_timing`). This shows that the compilers used did not introduce a branch or a data-dependent address and that no timing difference of the size these tests can resolve exists on the machines they run on. It does not cover other compilers, other CPUs or microarchitectural effects below the noise. Valgrind and the timing test run on native builds; for arm64 they need an arm64 machine, because they do not run, or mean nothing, under emulation. Out of scope by design: Argon2id (section 10) and `unpad16`, which runs after authentication on a length that the size of the output shows anyway.
+**Constant-time verification (tested, not proved).** The tests with the label `constant-time` check, for AES-256 (the portable code: key expansion and encryption, both directions), SHA-256, HMAC, BLAKE2b, the comparison of tags, `hex_digit`, the derivation of the keys, the cipher, `pad16`, `seal`, Argon2i and the canonical form of a phrase: (1) with Valgrind's Memcheck, secrets marked as uninitialised, that no conditional jump and no memory address depends on them, with g++ and clang++ at -O0, -O2 and -O3, and that a deliberate leak is caught (`ct_valgrind`, `ct_valgrind_detects_a_leak`); (2) that `hex_digit` has no conditional branch and the functions that make the canonical form of a phrase no division instruction (`ct_branches`); (3) with `HAPPYAES_TIMING_TESTS=ON`, a statistical timing test ([Welch's t](#ref-welch), fixed against random inputs) that fails when $|t| > 10$ in all three rounds (`ct_timing`). This shows that the compilers used did not introduce a branch or a data-dependent address and that no timing difference of the size these tests can resolve exists on the machines they run on. It does not cover other compilers, other CPUs or microarchitectural effects below the noise. Valgrind and the timing test run on native builds; for arm64 they need an arm64 machine, because they do not run, or mean nothing, under emulation. Out of scope by design: Argon2id (section 10) and `unpad16`, which runs after authentication on a length that the size of the output shows anyway.
 
 ## 10. The phrase: Argon2i and Argon2id with 2 GiB
 
@@ -454,91 +454,81 @@ What the Q2 security of the deployed scheme then rests on is that $E_i$ behaves 
 - **Work per guess.** $t\cdot m$ block compressions, $6\cdot 2^{21}$ with Argon2i and $2^{21}$ with Argon2id, each two BLAKE2b-style rounds over 1 KiB, plus a few BLAKE2b hashes and the 9 SHA-256 compressions of the tag check. Argon2i adds 7.6 s and Argon2id 1.8 s to the running time of the program (section 14). **Memory per guess: 2 GiB.** **Data: one file.** All output bytes come from the same memory-hard computation, so a test through the structure of the plaintext saves nothing.
 - **Memory-hardness.** An attacker who keeps less than the full 2 GiB must recompute the missing blocks; for Argon2i the six passes are what stands against the known trade-offs. A GPU or ASIC must give every parallel guess its own 2 GiB and its own memory bandwidth, which removes most of the advantage over a CPU that a cheap hash-based KDF would give. **Here memory is a cost that the attacker pays for every guess in parallel: $2^{30}$ guesses at once need $2^{61}$ bytes of RAM.**
 - **Strength.** The number of guesses times that cost. The 20 code points of the minimum are set for random input: 20 printable ASCII characters carry about 131 bits, and 39 carry 256 (6.57 bits each), as do about 20 Diceware words. English text carries about 1 to 1.5 bits per character, so a 20-character sentence gives only $2^{20}$ to $2^{30}$ guesses, and 171 to 256 characters of it are needed for 256 bits. The level of section 4 applies to random keys, and a key file reaches it directly.
-- **Quantum.** Grover halves the entropy: $H$ bits of phrase entropy give about $2^{H/2}$ iterations, each a reversible Argon2 over 2 GiB of memory. That makes each iteration expensive; no published cost of it is known here. To reach $2^{128}$ quantum security from a phrase takes 256 bits of entropy: about 39 random printable characters, or 171 to 256 characters of English text. AES-256 with a key from a phrase has the same limit. In this mode the phrase, not the 256-bit key, is the limit for every attacker.
+- **Quantum.** Grover halves the entropy: $H$ bits of phrase entropy give about $2^{H/2}$ iterations, each a reversible Argon2 over 2 GiB of memory. That makes each iteration expensive; no published cost of it is known here. To reach $2^{128}$ quantum security from a phrase takes 256 bits of entropy: about 39 random printable characters, or 171 to 256 characters of English text. Any AES-256 key made from a phrase has the same limit. In this mode the phrase, not the 256-bit key, is the limit for every attacker.
 - **Human factor.** The phrase is the only part of the system chosen by a person, and a memorable phrase follows the statistics of a language, which is what a guessing program exploits. Typing errors, reuse and disclosure are not addressed by any KDF. A random string from a password manager, or a key file, avoids this.
 - **Side channels.** With Argon2i every address of the 2 GiB table is computed from public values (pass, lane, slice, position, the parameters) and never from the phrase, so observation of the cache during the KDF learns nothing about it; the `constant-time` tests check this with Valgrind for a secret phrase through Argon2i. Argon2id addresses its memory by data derived from the phrase from the second half of its first pass on, so on a shared machine observation of that access pattern can test phrase guesses offline; its first half is data-independent, and the trade-off attacks that pure data-independent addressing permits are blocked by the dependent half. This is the compromise [RFC 9106](#ref-rfc-9106) recommends. Before the KDF, with either variant, the phrase is brought into its canonical form without a branch, a memory address or a division that depends on its characters: every Unicode table is read from its first entry to its last for every character, a choice is made with a mask, and the order comes from a sort whose comparisons are fixed by the number of its elements ([Knuth](#ref-knuth-1998), algorithm 5.2.2M). A local observer can learn the length of the line that is typed, the length of its canonical form and that a phrase was refused; the characters stay hidden. The terminal and the keyboard driver are outside the program.
 - **Resource check.** Before the 2 GiB are allocated, the program compares the requirement with `MemAvailable` from `/proc/meminfo` and with the address-space and data limits of the process, and stops with error 7 if either is too small; without this, Linux would overcommit the allocation and kill the process when the pages are touched. The check reads only public data and runs before any key material is derived **(tested)**.
 - **Header limits.** The KDF bytes are read before the tag can be checked. When a file is read they must be one of the two sets that encryption writes; anything else is error 13 before the phrase is used ([src/keys.cpp](src/keys.cpp), `kdf_written`). A file therefore cannot make the phrase of whoever opens it go through a small table or fewer passes, where a guess is cheap. Changing the bytes changes the keys, so a modified header also fails authentication. A container made with a key file carries the bytes of Argon2id (`15 01 04 00`); nothing reads them, and the tag covers them.
 
-## 11. AES-128, and the move to AES-256
+## 11. AES-256
 
-Sections 3 to 10 treat AES-128 as a random permutation for every key. This section says what is known about the real cipher, how each known property meets the scheme, what the scheme needs from it, and why a later format moves to AES-256. The results quoted are the standard ones of the open literature and are cited from memory, not checked against the papers; what is said of the key expansion in section 11.5 follows the text of the standard.
+Sections 3 to 10 treat AES-256 as a random permutation for every key. This section says what is known about the real cipher, how each known property meets the scheme, and what the scheme needs from it. The results quoted are the standard ones of the open literature and are cited from memory, not checked against the papers; what is said of the key expansion in section 11.5 follows the text of the standard.
 
 ### 11.1 The cipher and this implementation
 
-AES ([FIPS 197](#ref-fips-197), 2001) is the cipher Rijndael of Joan Daemen and Vincent Rijmen with a block of 128 bits, chosen in 2000 in an open competition. AES-128 has a 128-bit key and 10 rounds on a state of 4 by 4 bytes. A round replaces every byte by the S-box (the inverse in the field of 256 elements followed by an affine map), rotates the rows of the state by 0 to 3 places (ShiftRows), multiplies every column by a fixed matrix over that field (MixColumns; left out in the last round) and XORs a round key. The key expansion makes the 11 round keys of 128 bits from the key, each from the one before it through four S-boxes and a round constant ([Daemen and Rijmen](#ref-daemen-rijmen-2002)).
+AES ([FIPS 197](#ref-fips-197), 2001) is the cipher Rijndael of Joan Daemen and Vincent Rijmen with a block of 128 bits, chosen in 2000 in an open competition. AES-256 has a 256-bit key and 14 rounds on a state of 4 by 4 bytes. A round replaces every byte by the S-box (the inverse in the field of 256 elements followed by an affine map), rotates the rows of the state by 0 to 3 places (ShiftRows), multiplies every column by a fixed matrix over that field (MixColumns; left out in the last round) and XORs a round key. The key expansion makes the 15 round keys of 128 bits from the key (section 11.5; [Daemen and Rijmen](#ref-daemen-rijmen-2002)).
 
-[src/aes.cpp](src/aes.cpp) is this cipher and nothing else: no round, table or schedule is changed, so the published analysis applies as it stands. Its portable code is bitsliced, works on four blocks of 16 bytes at once and holds one bit of every byte in a machine word ([Käsper and Schwabe](#ref-kasper-schwabe-2009) describe a bitsliced AES that resists timing attacks), with the S-box and its inverse as boolean circuits of [Boyar and Peralta](#ref-boyar-peralta-2010), 113 and 121 gates ([src/aes_sbox_ct.h](src/aes_sbox_ct.h)): no table, and no branch or address that depends on a secret. Where the CPU has AES instructions and the build has the code for them ([src/aes_x86.cpp](src/aes_x86.cpp) with AES-NI on x86-64, [src/aes_arm.cpp](src/aes_arm.cpp) with the ARMv8 Cryptography Extensions on arm64; the CMake option `HAPPYAES_HW_AES`), they are used instead, chosen at run time. Both circuits are checked on all 256 bytes against the S-box computed from its definition, both implementations against the vectors of [FIPS 197](#ref-fips-197) (appendices B and C.1) and [SP 800-38A](#ref-sp-800-38a) (F.1.1), and the portable code against the instructions of the CPU on random keys and blocks **(tested)**.
+[src/aes.cpp](src/aes.cpp) is this cipher and nothing else: no round, table or schedule is changed, so the published analysis applies as it stands. Its portable code is bitsliced, works on four blocks of 16 bytes at once and holds one bit of every byte in a machine word ([Käsper and Schwabe](#ref-kasper-schwabe-2009) describe a bitsliced AES that resists timing attacks), with the S-box and its inverse as boolean circuits of [Boyar and Peralta](#ref-boyar-peralta-2010), 113 and 121 gates ([src/aes_sbox_ct.h](src/aes_sbox_ct.h)): no table, and no branch or address that depends on a secret. Where the CPU has AES instructions and the build has the code for them ([src/aes_x86.cpp](src/aes_x86.cpp) with AES-NI on x86-64, [src/aes_arm.cpp](src/aes_arm.cpp) with the ARMv8 Cryptography Extensions on arm64; the CMake option `HAPPYAES_HW_AES`), they are used instead, chosen at run time. Both circuits are checked on all 256 bytes against the S-box computed from its definition, both implementations against the vectors of [FIPS 197](#ref-fips-197) (appendix C.3) and [SP 800-38A](#ref-sp-800-38a) (F.1.5), and the portable code against the instructions of the CPU on random keys and blocks **(tested)**.
 
-### 11.2 What is known about AES-128
+### 11.2 What is known about AES-256
 
 | Property or attack | Work | Data | Memory |
 |---|---|---|---|
-| Exhaustive key search | $2^{128}$ | a few known blocks | the round keys |
-| Bicliques on the full AES-128 ([Bogdanov, Khovratovich and Rechberger, 2011](#ref-bogdanov-2011)): exhaustive search with a saving of less than a factor of four | $2^{126.1}$ | $2^{88}$ chosen texts under one key | $2^{8}$ |
-| Reduced rounds, one key: 7 of the 10 rounds ([Derbez, Fouque and Jean, 2013](#ref-derbez-2013)) | about $2^{99}$ | about $2^{99}$ | about $2^{99}$ |
+| Exhaustive key search | $2^{256}$ | a few known blocks | the round keys |
+| Bicliques on the full AES-256 ([Bogdanov, Khovratovich and Rechberger, 2011](#ref-bogdanov-2011)): exhaustive search with a saving of less than a factor of four | $2^{254.4}$ | $2^{40}$ chosen texts under one key | $2^{8}$ |
+| Reduced rounds, one key: 9 of the 14 rounds ([Derbez, Fouque and Jean, 2013](#ref-derbez-2013)) | about $2^{203}$ | about $2^{120}$ | about $2^{203}$ |
 | Differential and linear cryptanalysis: the cipher is designed against both (the wide trail strategy); any four rounds have at least 25 active S-boxes, which puts a differential trail over four rounds below $2^{-150}$ and the correlation of a linear trail below $2^{-75}$ ([Daemen and Rijmen](#ref-daemen-rijmen-2002)) | no attack on the full cipher | pairs of texts under one key, with known inputs and outputs | — |
-| Integral (Square) attack: 6 rounds in the first analysis ([Daemen, Knudsen and Rijmen, 1997](#ref-daemen-knudsen-rijmen-1997)), 7 rounds of AES-128 ([Ferguson et al., 2000](#ref-ferguson-2000)) | reduced rounds only | structures of chosen texts under one key | reduced rounds only |
-| Related keys: no attack on the full AES-128. The full AES-256 falls to related keys in $2^{99.5}$ time and data ([Biryukov and Khovratovich, 2009](#ref-biryukov-khovratovich-2009); section 11.5) | no attack on the full AES-128 | texts under keys in a known relation | — |
-| Grover's algorithm ([Grassl, Langenberg, Roetteler and Steinwandt, 2016](#ref-grassl-2016), count the gates and qubits of the circuit) | about $2^{64}$ iterations | a few known blocks | a circuit of some thousands of qubits |
+| Integral (Square) attack: 6 rounds in the first analysis ([Daemen, Knudsen and Rijmen, 1997](#ref-daemen-knudsen-rijmen-1997)), 8 rounds of AES-256 ([Ferguson et al., 2000](#ref-ferguson-2000)) | reduced rounds only | structures of chosen texts under one key | reduced rounds only |
+| Related keys: the full AES-256 ([Biryukov and Khovratovich, 2009](#ref-biryukov-khovratovich-2009); section 11.5) | $2^{99.5}$ | $2^{99.5}$ texts under four keys in a known relation | — |
+| Grover's algorithm ([Grassl, Langenberg, Roetteler and Steinwandt, 2016](#ref-grassl-2016), count the gates and qubits of the circuit) | about $2^{128}$ iterations | a few known blocks | a circuit of some thousands of qubits |
 
 - **Group structure.** The round functions of Rijndael generate the alternating group ([Wernsdorf, 2002](#ref-wernsdorf-2002)): AES is not a group.
 - **Complementation and special classes of keys.** No complementation property, and no class of keys with special properties is known.
 - **Block length.** 128 bits: in the usual modes collisions between blocks appear after about $2^{64}$ blocks.
 - **Software side channels.** An implementation with S-box tables leaks the key through the cache ([Osvik, Shamir and Tromer, 2006](#ref-osvik-2006)). That is a property of such code, not of the cipher, and this program has no such table.
-- **Status.** [FIPS 197](#ref-fips-197) is in force and AES-128 is an approved algorithm. Key search on AES-128 defines the first of the [NIST post-quantum categories](#ref-nist-pqc).
+- **Status.** [FIPS 197](#ref-fips-197) is in force and AES-256 is an approved algorithm. Key search on AES-256 defines the highest of the [NIST post-quantum categories](#ref-nist-pqc), category 5.
 
-In a quarter of a century of public analysis no attack on the 10 rounds is known that gains more than a factor of four on a key search. **Every attack in the table needs texts under one AES key with their inputs or their outputs known.**
+In a quarter of a century of public analysis no attack on the 14 rounds under one key is known that gains more than a factor of four on a key search; the attacks below $2^{254}$ need keys in a known relation. **Every attack in the table needs texts under one AES key, or under related keys, with their inputs or their outputs known.**
 
 ### 11.3 How each property meets this scheme
 
-| AES-128 property | In the deployed scheme |
+| AES-256 property | In the deployed scheme |
 |---|---|
-| 128-bit key | cannot be searched on its own: no input or output of AES is visible, so a guess of the key comes with a search over the input of AES, 256 bits in all (section 7.1) |
+| 256-bit key | cannot be searched on its own: no input or output of AES is visible, so a guess of the key comes with a search over the input of AES, 384 bits in all (section 7.1) |
 | 128-bit block | equal inputs of AES after about $2^{64}$ blocks of one file, invisible behind the tweak (section 7.5) |
 | Bicliques, reduced-round and integral attacks | need inputs and outputs of AES under one key, chosen in structures; a file gives neither (section 7.2) |
 | Differential and linear properties | differences do not pass the tweak; equal-mask linear approximations do, and need about $2^{128}$ blocks of one file (section 7.3) |
-| Related keys | the AES key is an output of a PRF; no two files have keys in a known relation |
+| Related keys | the AES key is an output of a PRF; no two files have keys in a known relation (section 11.5) |
 | Not a group, no complementation | nothing to guard against |
-| Grover on AES-128, $2^{64}$ | needs a known pair of AES; within the format only after a tweak is used twice (section 7.4) |
+| Grover on AES-256, $2^{128}$ | needs a known pair of AES; within the format only after a tweak is used twice (section 7.4) |
 | Table lookups in software | none: bitsliced or the instructions of the CPU (section 9) |
 
-### 11.4 What the scheme needs from AES-128
+### 11.4 What the scheme needs from AES-256
 
-- **In the deployed scheme**, that $E_k(y)\oplus y$ at a secret random $y$ looks random (section 3), and that the inversion of $y\mapsto E_k(y)\oplus y$ is as hard as for a random permutation, which keeps the tweaks hidden (section 7.1). Every known attack on AES needs inputs and outputs of AES, or many texts under one key with known differences, and the scheme provides neither.
-- **Behind a tweak used twice**, the full strength of AES-128 against a key search with known differences: $2^{128}$ work, $2^{64}$ Grover iterations (section 7.4). There is no further layer.
-- **What AES-128 gives.** Speed where the CPU has AES instructions, long public study, and a standard that is in force.
+- **In the deployed scheme**, that $E_k(y)\oplus y$ at a secret random $y$ looks random (section 3), and that the inversion of $y\mapsto E_k(y)\oplus y$ is as hard as for a random permutation, which keeps the tweaks hidden (section 7.1). Every known attack on AES needs inputs and outputs of AES, or many texts under one key with known differences, or texts under related keys, and the scheme provides none of them.
+- **Behind a tweak used twice**, the full strength of AES-256 against a key search with known differences: $2^{256}$ work, $2^{128}$ Grover iterations (section 7.4), the level of the search for $K$. There is no further layer.
+- **What AES-256 gives.** A key as long as $K$ and as one output of HMAC-SHA-256 (section 5), so that the one line of defence behind the tweak stands at the level of the scheme; speed where the CPU has AES instructions; long public study; and a standard that is in force.
 
-### 11.5 The key expansion, and AES-256 in a later format
+### 11.5 The key expansion
 
-[FIPS 197](#ref-fips-197) (section 5.2, Key Expansion) expands a key of $N_k$ words of 32 bits to one round key for every round and one more, and a round of the expansion makes $N_k$ new words from the $N_k$ words before them with one round constant:
+[FIPS 197](#ref-fips-197) (section 5.2, Key Expansion) expands a key of $N_k$ words of 32 bits to one round key for every round and one more. For AES-256, $N_k = 8$:
 
-| | AES-128 | AES-256 |
-|---|---|---|
-| Key | 128 bits, $N_k = 4$ | 256 bits, $N_k = 8$ |
-| Rounds of the cipher | 10 | 14 |
-| Round keys | 11 | 15 |
-| Rounds of the key expansion | 10, with the round constants 01 to 36 | 7, with the round constants 01 to 40; the last one is cut short after one round key |
-| Round keys made by a round of the expansion | one | two |
+| | AES-256 |
+|---|---|
+| Key | 256 bits, $N_k = 8$ |
+| Rounds of the cipher | 14 |
+| Round keys | 15 |
+| Words of the expansion | 60; every eighth word goes through RotWord, SubWord and a round constant, and the word four after it through SubWord |
+| Rounds of the key expansion | 7, with the round constants 01 to 40; the last one is cut short after one round key |
+| Round keys made by a round of the expansion | two |
 
-AES-128 expands its key by one round for every round of the cipher, and every round key is a nonlinear function of the one before it. AES-256 has 7 rounds of expansion for twice the key bits: the first two round keys are the key itself, and after that one round of expansion serves two rounds of the cipher. Rijndael is designed to be cheap on the processors of the late 1990s, 8-bit smart cards among them, and its key expansion is one that such a card can compute on the fly ([Daemen and Rijmen](#ref-daemen-rijmen-2002), cited from memory). What is known to follow from it:
+The first two round keys are the key itself, and after that one round of expansion serves two rounds of the cipher. Rijndael is designed to be cheap on the processors of the late 1990s, 8-bit smart cards among them, and its key expansion is one that such a card can compute on the fly ([Daemen and Rijmen](#ref-daemen-rijmen-2002), cited from memory). What is known to follow from it:
 
-- The related-key attacks on the full AES-256 work through the slow spread of a difference in this key expansion: $2^{99.5}$ time and data under four related keys ([Biryukov and Khovratovich, 2009](#ref-biryukov-khovratovich-2009)), and with related keys up to 10 of the 14 rounds at a cost that can be carried out ([Biryukov, Dunkelman, Keller, Khovratovich and Shamir, 2010](#ref-biryukov-2010)). No related-key attack on the full AES-128 is known.
-- With one key the analytic attacks reach 7 of the 10 rounds of AES-128 and 9 of the 14 rounds of AES-256 ([Derbez, Fouque and Jean, 2013](#ref-derbez-2013)): three rounds are left in the one case and five in the other.
+- The related-key attacks on the full AES-256 work through the slow spread of a difference in this key expansion: $2^{99.5}$ time and data under four related keys ([Biryukov and Khovratovich, 2009](#ref-biryukov-khovratovich-2009)), and with related keys up to 10 of the 14 rounds at a cost that can be carried out ([Biryukov, Dunkelman, Keller, Khovratovich and Shamir, 2010](#ref-biryukov-2010)).
+- With one key the analytic attacks reach 9 of the 14 rounds ([Derbez, Fouque and Jean, 2013](#ref-derbez-2013)): five rounds are left.
 - None of the related-key attacks applies to keys that are independent outputs of a PRF, which the AES key of every file is. With such keys AES-256 stands at its $2^{256}$, and the key expansion is no reason against it in this scheme.
 
-**AES-256 in a later format.** A later release will encrypt with AES-256. That is a new format, with a name and a magic of its own, and that release does not read files of HappyAES 1.0.0. Its AES key is all 32 bytes of the output of HMAC-SHA-256 under $K$ with a label and the salt, where this format takes 16 (section 5.5). Key files and phrases carry over unchanged, because $K$ has 256 bits (section 5.1). What AES-256 changes:
-
-| | HappyAES 1.0.0, AES-128 | A format with AES-256 |
-|---|---|---|
-| Search for $K$ (key file) | $2^{256}$; $2^{128}$ Grover iterations | the same: it is the search for $K$ |
-| AES key behind a tweak used twice (section 7.4) | $2^{128}$; $2^{64}$ Grover iterations | $2^{256}$; $2^{128}$ Grover iterations |
-| The same with the tweak dropped by a fault (section 7.3) | $2^{128}$; $2^{64}$ Grover iterations, one known block | $2^{256}$; $2^{128}$ Grover iterations, one known block |
-| Rounds for a block | 10 | 14 |
-
-The level of the deployed scheme does not change, since it is the level of $K$. What changes is the level of the one line of defence behind the tweak.
-
-The theory of key-length extension ([Gaži and Tessaro](#ref-gazi-tessaro-2012) and the work that follows it) caps every construction from AES-128 at $2^{256}$ evaluations of AES, which tabulate it; this format claims nothing from AES beyond its own 128-bit key.
+The theory of key-length extension ([Gaži and Tessaro](#ref-gazi-tessaro-2012) and the work that follows it) caps every construction from a block cipher with a $\kappa$-bit key and an $n$-bit block at about $2^{\kappa+n}$ evaluations of the cipher, which tabulate it; this format claims nothing from AES beyond its own 256-bit key.
 
 ## 12. Summary of the attacks: work, data and memory
 
@@ -549,14 +539,14 @@ The level of the scheme with a key file is the first row. **Every row below it t
 | Search for $K$, key file | $2^{256}$ guesses of 9 SHA-256 compressions | one file | a few hundred bytes | 4, 5.6 |
 | The same with Grover (Q1) | $2^{128}$ iterations | one file | a circuit for HMAC-SHA-256 | 4 |
 | Search for a phrase | (guesses of the phrase) $\times$ ($6\cdot 2^{21}$ or $2^{21}$ Argon2 block compressions) | one file | **2 GiB for every guess in parallel** | 10 |
-| Search for the AES key of a file alone | $2^{128}\times 2^{128} = 2^{256}$; $2^{128}$ Grover iterations | about 200 known blocks | negligible | 7.1 |
+| Search for the AES key of a file alone | $2^{256}\times 2^{128} = 2^{384}$; $2^{192}$ Grover iterations | about 390 known blocks | negligible | 7.1 |
 | Guessing a tag | $2^{256}$ tries | every try judged by the key holder's program | none | 6 |
 | Generic forgeries and state recovery on HMAC-SHA-256 | $2^{128}$ to $2^{192}$ | **about $2^{128}$ tags under one MAC key**, on chosen messages; the format gives one tag per MAC key, on a message nobody chooses | up to the data, $2^{133}$ bytes | 6 |
 | Differential, slide, integral, biclique on AES | — | **texts of one instance with known differences; the format gives one text per instance** | — | 7.2 |
 | Equal-mask linear distinguisher on AES | a count | **about $2^{128}$ known blocks of one file, $2^{132}$ bytes** | a few counters | 7.3 |
 | Equal AES inputs or ciphertext blocks within a file | a sort | **about $2^{64}$ blocks of one file, 256 EiB**; even then only an equation in unknown tweaks | the blocks, 256 EiB | 7.5 |
-| A tweak used twice: AES-128 alone | $2^{128}$; $2^{64}$ Grover iterations | **two files of one key file with the same 128-bit salt: an even chance near $2^{64}$ files** | negligible | 7.4 |
-| Grover meets Simon on one instance (Q2) | $2^{64}$ iterations | **superposition queries to one instance; files are classical, and every query has a fresh salt** | qubits of the circuit | 7.6 |
+| A tweak used twice: AES-256 alone | $2^{256}$; $2^{128}$ Grover iterations | **two files of one key file with the same 128-bit salt: an even chance near $2^{64}$ files** | negligible | 7.4 |
+| Grover meets Simon on one instance (Q2) | $2^{128}$ iterations | **superposition queries to one instance; files are classical, and every query has a fresh salt** | qubits of the circuit | 7.6 |
 | Offline Simon (Q1) | a Grover search over the AES key, with Simon on the stored texts | **$2^{43}$ texts of one instance; the format gives one** | the texts | 7.6 |
 | HMAC under superposition queries (Q2) | — | **about $2^{85}$ quantum queries to the keyed function** | quantum memory | 6 |
 
@@ -564,7 +554,7 @@ The level of the scheme with a key file is the first row. **Every row below it t
 
 - **No proof and no review.** The figures are cost models and heuristic arguments. Under the PRF assumption the argument of section 3 is close to a reduction, but it is not written out in full and nobody else has checked it. A standard construction such as AES-256-GCM gives a reviewed level.
 - **The PRF assumption.** Everything rests on HMAC-SHA-256 under a 32-byte key being a pseudorandom function. Section 6 lists what is known against it.
-- **One layer.** Behind the tweak there is AES-128 and nothing else (section 7.3). The format enforces a fresh salt and IV; a fault in another implementation of the format that reused them would leave AES-128 alone.
+- **One layer.** Behind the tweak there is AES-256 and nothing else (section 7.3). The format enforces a fresh salt and IV; a fault in another implementation of the format that reused them would leave AES-256 alone.
 - **Superposition queries.** The Q2 security of the scheme rests on never reusing an instance, not on a proven property of AES (section 7.7).
 - **Side channels of the hardware.** The constant-time tests cover branches, memory addresses and timing differences that they can resolve, with the compilers and on the machines that run them. They do not cover power or electromagnetic measurements (section 6) or effects below the noise.
 - **A host that reads memory.** Root, a debugger with the rights for it and hibernation can read what the program holds (section 9).
@@ -574,9 +564,9 @@ The level of the scheme with a key file is the first row. **Every row below it t
 
 ## 14. Where the figures come from
 
-**Derived.** The levels $2^{256}$ and $2^{128}$, the data figures $2^{64}$ and $2^{128}$ blocks, $2^{128}$ tags, the probabilities of a repeated salt and of equal tags, and the 9 compressions of a guess follow from the sizes of the format and the code, by the arguments of the sections named. The figures for the attacks on HMAC and on AES are those of the papers cited, with $l = n = 256$ for HMAC-SHA-256.
+**Derived.** The levels $2^{256}$ and $2^{128}$, $2^{384}$ and $2^{192}$ for the AES key alone, the data figures $2^{64}$ and $2^{128}$ blocks, $2^{128}$ tags, the probabilities of a repeated salt and of equal tags, and the 9 compressions of a guess follow from the sizes of the format and the code, by the arguments of the sections named. The figures for the attacks on HMAC and on AES are those of the papers cited, with $l = n = 256$ for HMAC-SHA-256.
 
-**Counted from the code.** The compressions of SHA-256 and the AES calls of a file follow from [src/keys.cpp](src/keys.cpp), [src/happyaes_cipher.cpp](src/happyaes_cipher.cpp), [src/container.cpp](src/container.cpp) and [src/sha256.cpp](src/sha256.cpp). A file of $n$ blocks takes, to encrypt or to decrypt, $n$ AES-128 encryptions or decryptions with one key expansion, and
+**Counted from the code.** The compressions of SHA-256 and the AES calls of a file follow from [src/keys.cpp](src/keys.cpp), [src/happyaes_cipher.cpp](src/happyaes_cipher.cpp), [src/container.cpp](src/container.cpp) and [src/sha256.cpp](src/sha256.cpp). A file of $n$ blocks takes, to encrypt or to decrypt, $n$ AES-256 encryptions or decryptions with one key expansion, and
 
 $$15 + 2\lceil n/2\rceil + \lceil (49 + 16n)/64\rceil$$
 
@@ -587,7 +577,7 @@ compressions of SHA-256: 10 for the keys, 2 for the key pads of the tweak key, 2
 | Check | Test |
 |---|---|
 | SHA-256 against FIPS 180-4 (the empty message, "abc", two blocks, one million times "a"); HMAC-SHA-256 against RFC 4231, test cases 2 and 6 | `primitives` |
-| AES-128, both implementations, against FIPS 197 (B and C.1) and SP 800-38A (F.1.1); the S-box circuits on all 256 bytes; the portable code against the instructions of the CPU on random keys and blocks; decryption inverts encryption | `primitives` |
+| AES-256, both implementations, against FIPS 197 (C.3) and SP 800-38A (F.1.5); the S-box circuits on all 256 bytes; the portable code against the instructions of the CPU on random keys and blocks; decryption inverts encryption | `primitives` |
 | The keys of the format, one block through AES, the tweaks of blocks 0 and 1 and of blocks 258 and 259, and three blocks in CBC, with fixed key bytes and salt, against stored answers | `primitives`; the answers come from an implementation that shares no code with the program (Python's `hmac` and `hashlib` and the AES of the `cryptography` library), which is not in the repository |
 | A phrase gives the keys of a key file whose bytes are the output of Argon2 | `primitives` |
 | BLAKE2b, Argon2i and Argon2id against RFC 9106 and the reference implementation; CRC-32 | `primitives` |
@@ -606,7 +596,7 @@ compressions of SHA-256: 10 for the keys, 2 for the key pads of the tweak key, 2
 |---|---|
 | 1 MiB, each way | 0.03 s |
 | 16 MiB, each way, with the AES instructions of the CPU | 0.34 s, 49 MB/s |
-| 16 MiB, each way, with the portable AES code (`-DHAPPYAES_HW_AES=OFF`) | 0.72 s |
+| 16 MiB, with the portable AES code (`-DHAPPYAES_HW_AES=OFF`) | 0.80 s to encrypt, 0.90 s to decrypt |
 | Added by a phrase through Argon2i, the default | 7.6 s |
 | Added by a phrase through Argon2id | 1.8 s |
 
@@ -620,7 +610,7 @@ The works that this document cites, with the sections that cite them. How far a 
 - <a id="ref-bellare-2006"></a>Bellare. *New Proofs for NMAC and HMAC: Security Without Collision-Resistance.* CRYPTO 2006, pp. 602-619. [doi:10.1007/11818175_36](https://doi.org/10.1007/11818175_36). ePrint 2006/043. Section 6.
 - <a id="ref-bhargavan-leurent-2016"></a>Bhargavan and Leurent. *On the Practical (In-)Security of 64-bit Block Ciphers: Collision Attacks on HTTP over TLS and OpenVPN.* ACM CCS 2016, pp. 456-467. [doi:10.1145/2976749.2978423](https://doi.org/10.1145/2976749.2978423). The Sweet32 attack. Sections 2.1 and 7.5.
 - <a id="ref-biryukov-2010"></a>Biryukov, Dunkelman, Keller, Khovratovich and Shamir. *Key Recovery Attacks of Practical Complexity on AES-256 Variants with up to 10 Rounds.* EUROCRYPT 2010, pp. 299-319. [doi:10.1007/978-3-642-13190-5_15](https://doi.org/10.1007/978-3-642-13190-5_15). Section 11.5.
-- <a id="ref-biryukov-khovratovich-2009"></a>Biryukov and Khovratovich. *Related-Key Cryptanalysis of the Full AES-192 and AES-256.* ASIACRYPT 2009, pp. 1-18. [doi:10.1007/978-3-642-10366-7_1](https://doi.org/10.1007/978-3-642-10366-7_1). Sections 11.2 and 11.5.
+- <a id="ref-biryukov-khovratovich-2009"></a>Biryukov and Khovratovich. *Related-Key Cryptanalysis of the Full AES-192 and AES-256.* ASIACRYPT 2009, pp. 1-18. [doi:10.1007/978-3-642-10366-7_1](https://doi.org/10.1007/978-3-642-10366-7_1). Sections 2.1, 11.2 and 11.5.
 - <a id="ref-bogdanov-2011"></a>Bogdanov, Khovratovich and Rechberger. *Biclique Cryptanalysis of the Full AES.* ASIACRYPT 2011, pp. 344-371. [doi:10.1007/978-3-642-25385-0_19](https://doi.org/10.1007/978-3-642-25385-0_19). Sections 2.1, 7.3 and 11.2.
 - <a id="ref-bonnetain-2019-offline"></a>Bonnetain, Hosoyamada, Naya-Plasencia, Sasaki and Schrottenloher. *Quantum Attacks Without Superposition Queries: The Offline Simon's Algorithm.* ASIACRYPT 2019, pp. 552-583. [doi:10.1007/978-3-030-34578-5_20](https://doi.org/10.1007/978-3-030-34578-5_20). Sections 7 and 7.6.
 - <a id="ref-boyar-peralta-2010"></a>Boyar and Peralta. *A New Combinational Logic Minimization Technique with Applications to Cryptology.* Experimental Algorithms, SEA 2010, pp. 178-189. [doi:10.1007/978-3-642-13193-6_16](https://doi.org/10.1007/978-3-642-13193-6_16). ePrint 2009/191. The circuits of the AES S-box. Section 11.1.
@@ -673,5 +663,5 @@ The works that this document cites, with the sections that cite them. How far a 
 ### 15.3 Statements without a named source
 
 - <a id="ref-welch"></a>**Welch's t-test** (section 9). The statistic is that of Welch, *The Generalization of 'Student's' Problem when Several Different Population Variances are Involved*, Biometrika 34(1-2), 1947, pp. 28-35, [doi:10.1093/biomet/34.1-2.28](https://doi.org/10.1093/biomet/34.1-2.28). The timing test ([test/ct_timing.cpp](test/ct_timing.cpp)) follows the method of dudect: Reparaz, Balasch and Verbauwhede, *Dude, is my code constant time?*, DATE 2017, pp. 1697-1702, [doi:10.23919/DATE.2017.7927267](https://doi.org/10.23919/DATE.2017.7927267). Both are known here by their bibliographic records. The limit of $|t| = 10$ is the one set in the test program.
-- **The equal-mask correlations of AES-128** (section 7.3). The figure of $2^{-128}$ for the expected square of the correlation of a fixed approximation is that of a random permutation of 128 bits; that AES-128 under one key behaves so for the approximations with equal masks is an assumption, not a result of a paper.
-- **The 200 known blocks** (sections 7.1 and 12) follow from the fraction $1 - 1/e$ of the values that a random function takes: $(1-1/e)^{b} < 2^{-128}$ needs $b\approx 193$.
+- **The equal-mask correlations of AES-256** (section 7.3). The figure of $2^{-128}$ for the expected square of the correlation of a fixed approximation is that of a random permutation of 128 bits; that AES-256 under one key behaves so for the approximations with equal masks is an assumption, not a result of a paper.
+- **The 390 known blocks** (sections 7.1 and 12) follow from the fraction $1 - 1/e$ of the values that a random function takes: $(1-1/e)^{b} < 2^{-256}$ needs $b\approx 387$.

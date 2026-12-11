@@ -11,7 +11,7 @@ const char BLOCK_LABEL[] = FORMAT_NAME " block";
 
 }  // namespace
 
-HappyAesCipher::HappyAesCipher(const uint8_t aeskey[16], const uint8_t tweakkey[32])
+HappyAesCipher::HappyAesCipher(const uint8_t aeskey[32], const uint8_t tweakkey[32])
   : tweakmac_(tweakkey, 32)
 {
   aes_.setkey(aeskey);

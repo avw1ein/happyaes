@@ -116,7 +116,7 @@ comp="    {
       \"bom-ref\": \"data:aes-sbox-circuits\",
       \"type\": \"data\",
       \"name\": \"AES S-box circuits of Boyar and Peralta\",
-      \"description\": \"The gate lists SLP_AES_113.txt (the S-box) and Sinv.txt (its inverse) of the circuit minimization team, written out gate for gate in src/aes_sbox_ct.h; used by the portable AES-128 code. The page that publishes them states no licence\",
+      \"description\": \"The gate lists SLP_AES_113.txt (the S-box) and Sinv.txt (its inverse) of the circuit minimization team, written out gate for gate in src/aes_sbox_ct.h; used by the portable AES-256 code. The page that publishes them states no licence\",
       \"externalReferences\": [
         { \"type\": \"website\", \"url\": \"http://cs-www.cs.yale.edu/homes/peralta/CircuitStuff/CMT.html\" },
         { \"type\": \"documentation\", \"url\": \"https://eprint.iacr.org/2009/191\" }
@@ -170,7 +170,7 @@ cat <<EOF
       "type": "application",
       "name": "HappyAES",
       "version": "$VERSION",
-      "description": "Command line file encryption for Linux on x86-64 and arm64: AES-128 on 128-bit blocks in CBC with a 128-bit tweak per block, a 256-bit key, HMAC-SHA-256 authentication, Argon2i or Argon2id phrase derivation. AES-128, SHA-256, HMAC, BLAKE2b, Argon2 and CRC-32 are implemented in this repository from their standards; no cryptographic library is linked.",
+      "description": "Command line file encryption for Linux on x86-64 and arm64: AES-256 on 128-bit blocks in CBC with a 128-bit tweak per block, a 256-bit key, HMAC-SHA-256 authentication, Argon2i or Argon2id phrase derivation. AES-256, SHA-256, HMAC, BLAKE2b, Argon2 and CRC-32 are implemented in this repository from their standards; no cryptographic library is linked.",
       "author": "Andy van Wezel",
       "licenses": [ { "license": { "id": "MIT" } } ],
       "purl": "pkg:github/avw1ein/happyaes@$VERSION",
@@ -182,7 +182,7 @@ cat <<EOF
         { "name": "file-format", "value": "$(esc "$FORMAT")" },
         { "name": "source-commit", "value": "$COMMIT" },
         { "name": "source-tree-modified", "value": "$DIRTY" },
-        { "name": "bundled-implementations", "value": "AES-128 (FIPS 197), SHA-256 (FIPS 180-4), HMAC (RFC 2104), BLAKE2b (RFC 7693), Argon2i and Argon2id (RFC 9106), CRC-32 (IEEE 802.3), Unicode normalisation (UAX #15)" }
+        { "name": "bundled-implementations", "value": "AES-256 (FIPS 197), SHA-256 (FIPS 180-4), HMAC (RFC 2104), BLAKE2b (RFC 7693), Argon2i and Argon2id (RFC 9106), CRC-32 (IEEE 802.3), Unicode normalisation (UAX #15)" }
       ]
     }
   },

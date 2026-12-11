@@ -148,7 +148,7 @@ void labelled(const Hmac256 &prf, const char *label, size_t label_len, const uin
 }  // namespace
 
 // The labels differ in the word after the name of the format, so the keys are outputs of one PRF under K
-// at different inputs: the AES key is the first 16 bytes of HMAC(K, "HappyAES 1.0.0 aes" | salt), the
+// at different inputs: the AES key is HMAC(K, "HappyAES 1.0.0 aes" | salt), the
 // tweak key HMAC(K, "HappyAES 1.0.0 tweak" | salt), the MAC key HMAC(K, "HappyAES 1.0.0 mac" | salt), and
 // the mask of the length byte the first byte of HMAC(K, "HappyAES 1.0.0 pad" | salt). A phrase gives K as
 // 32 bytes of Argon2 output.
@@ -167,8 +167,7 @@ KeyMaterial derive_keys(const KeyInput &in, const uint8_t *salt, const KdfParams
   }
   {
     const Hmac256 prf(K, sizeof K);
-    labelled(prf, aes, sizeof aes - 1, salt, out);
-    memcpy(km.aeskey, out, sizeof km.aeskey);
+    labelled(prf, aes, sizeof aes - 1, salt, km.aeskey);
     labelled(prf, tweak, sizeof tweak - 1, salt, km.tweakkey);
     labelled(prf, mac, sizeof mac - 1, salt, km.mackey);
     labelled(prf, pad, sizeof pad - 1, salt, out);

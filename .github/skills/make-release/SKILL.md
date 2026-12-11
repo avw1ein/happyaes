@@ -19,14 +19,15 @@ here. Everything before the tag is yours to do and verify; the tag is the point 
 |---|---|---|
 | Constant | `PACKAGE_VERSION` | `FORMAT_NAME` (`"HappyAES 1.0.0"`) with `MAGIC` (`'H','A', major, minor*16+patch`) |
 | Meaning | The release you are making | The on-disk container, its e-mail tags, its key labels, and the rules that turn a phrase into bytes (with their Unicode tables) |
-| Changes | Every release | Only with a new format, which replaces the one before (the move to AES-256 is such a step) |
+| Changes | Every release | Only with a new format, which replaces the one before |
 | Named after | The release | The release that *introduced* the format |
 | Git tag | `vX.Y.Z` | none |
 
 - **The format is frozen.** `hello.haes` and `test/format-1.0.0/` are never regenerated; a release that does
   not add a format leaves `FORMAT_NAME`, `MAGIC`, the labels and the fixtures alone.
 - **A new format replaces the old one.** HappyAES reads and writes one format. A release with a new format
-  (the appendix) does not read the files of the one before; key files and phrases stay valid.
+  (the appendix) does not read the files of the one before; key files and phrases stay valid unless the new
+  format changes how they become the key.
 
 ## 1. Find out what you need (ask what is missing)
 
@@ -106,13 +107,13 @@ using the downloaded x86-64 binary.
   `gh release upload vX.Y.Z <file> --clobber`, the notes with `gh release edit vX.Y.Z --notes-file`. A wrong
   binary gets a new patch release.
 
-## Appendix: a release with a new file format (the move to AES-256)
+## Appendix: a release with a new file format
 
 1. `src/version.h`: set `PACKAGE_VERSION`, set `FORMAT_NAME` to `"HappyAES N"` (N = the release) and `MAGIC`
    to its version. The labels, the e-mail tags and the error message of error 13 follow `FORMAT_NAME`.
-2. The cipher: `Aes128` becomes AES-256 (FIPS 197, 14 rounds) in its portable and hardware code; `KeyMaterial`
-   keeps all 32 bytes of the AES label's HMAC output. The key file (four keys) and the 32 bytes of Argon2
-   output stay as they are.
+2. The change itself, in every implementation of what it touches: for the cipher both the portable code and
+   the code for the AES instructions (`src/aes.cpp`, `src/aes_x86.cpp`, `src/aes_arm.cpp`). The key file
+   (four keys) and the 32 bytes of Argon2 output stay as they are unless the change is to them.
 3. Replace `hello.haes` and `test/format-1.0.0/` by the files of the new format, written once with the final
    build (the same plaintext, sample.key, the ASCII phrase and the phrase of `test_e2e --nfc-phrase`, Argon2i
    for the two phrase files without a KDF name and Argon2id for the third), and point `golden_files` in

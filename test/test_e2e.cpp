@@ -985,22 +985,22 @@ void kdf_bytes_of_a_file(const std::string &phrase)
   passed("a file whose KDF bytes are not those that encryption writes is error 13, in both variants");
 }
 
-// Three pieces of the round keys of one AES key as an Aes128 holds them: 64 bytes (the eight bit planes
+// Three pieces of the round keys of one AES key as an Aes256 holds them: 64 bytes (the eight bit planes
 // of a round key) for the portable code, 16 bytes (a round key of the cipher or of its inverse) for the
 // code with the AES instructions of the CPU. They are cut from the object itself, so they are what the
 // program has in memory whatever the layout of the round keys is.
-void round_key_marks(const uint8_t key[16], bool hardware, std::vector<std::string> &marks)
+void round_key_marks(const uint8_t key[32], bool hardware, std::vector<std::string> &marks)
 {
-  alignas(Aes128) static uint8_t room[sizeof(Aes128)];
+  alignas(Aes256) static uint8_t room[sizeof(Aes256)];
   memset(room, 0, sizeof room);
-  Aes128 *a = new (room) Aes128;
+  Aes256 *a = new (room) Aes256;
   a->setkey(key, hardware);
   const size_t piece = hardware ? 16 : 64;
   std::vector<std::string> pieces;
   for (size_t at = 0; at + piece <= sizeof room; at += piece)
     if (std::set<uint8_t>(room + at, room + at + piece).size() >= 3) pieces.push_back(mask(room + at, piece));
-  a->~Aes128();
-  need(pieces.size() >= 11, std::string("the round keys of an Aes128 are not where the test looks for them (") + (hardware ? "CPU instructions)" : "portable code)"));
+  a->~Aes256();
+  need(pieces.size() >= 15, std::string("the round keys of an Aes256 are not where the test looks for them (") + (hardware ? "CPU instructions)" : "portable code)"));
   for (size_t i : { (size_t)1, pieces.size() / 2, pieces.size() - 2 }) marks.push_back(pieces[i]);
 }
 
@@ -1026,20 +1026,20 @@ std::vector<std::string> marks_of(const std::string &file, const KeyInput &keys,
     need(memcmp(tag, d + f.size() - TAG_LEN, TAG_LEN) == 0, "the test does not have the MAC key of " + file);
     uint8_t b[16];
     for (int i = 0; i < 16; i++) b[i] = (uint8_t)(body[i] ^ tweak[i]);
-    Aes128 a;
+    Aes256 a;
     a.setkey(km.aeskey);
     a.block(b, false);
     for (int i = 0; i < 16; i++) b[i] ^= (uint8_t)(tweak[i] ^ iv[i]);
     need(memcmp(b, plain.data(), 16) == 0, "the test does not have the AES key and the tweak of " + file);
 
-    marks.push_back(mask(km.aeskey, 16));
+    marks.push_back(mask(km.aeskey, 32));
     marks.push_back(mask(km.tweakkey, 32));
     marks.push_back(mask((const uint8_t *)tweakmac.inner.h, 32));
     marks.push_back(mask(km.mackey, 32));
     marks.push_back(mask(tweak, 32));
     if (round_keys) {
       round_key_marks(km.aeskey, false, marks);
-      if (Aes128::hardware_available()) round_key_marks(km.aeskey, true, marks);
+      if (Aes256::hardware_available()) round_key_marks(km.aeskey, true, marks);
     }
   });
   return marks;

@@ -1,6 +1,6 @@
 # HappyAES 1.0.0 in pictures: one block
 
-HappyAES writes and reads one file format, HappyAES 1.0.0: one AES-128 layer on a block of 16 bytes, in CBC mode with a secret tweak for every block. The format is frozen: a change to it needs a new format name and magic.
+HappyAES writes and reads one file format, HappyAES 1.0.0: one AES-256 layer on a block of 16 bytes, in CBC mode with a secret tweak for every block. The format is frozen: a change to it needs a new format name and magic.
 
 This document draws the way from the key file or the phrase to the keys, and what happens to a single 16-byte block on its way from plaintext to ciphertext. It shows *where* every byte comes from and *where* it goes; the reasons why the construction is built this way are in [ANALYSIS.md](ANALYSIS.md), and the code that does it is described in [STRUCTURE.md](STRUCTURE.md). All labels, sizes and offsets are read from [src/happyaes_cipher.cpp](src/happyaes_cipher.cpp), [src/keys.cpp](src/keys.cpp), [src/container.cpp](src/container.cpp), [src/armor.cpp](src/armor.cpp), [src/sha256.cpp](src/sha256.cpp) and [src/aes.cpp](src/aes.cpp).
 
@@ -20,7 +20,7 @@ Everything below unpacks that line.
 | **column** | 4 consecutive bytes of a block, one column of its AES state; a block has 4, numbered 0..3; column $c$ is bytes $4c$ to $4c + 3$ |
 | **pair** | the blocks $2j$ and $2j + 1$, whose two tweaks are the two halves of one HMAC-SHA-256 output |
 | $K$ | the 32 bytes that every key of a file is made from: the four keys of the key file, or 32 bytes of Argon2 output for a phrase |
-| $k$ | the AES-128 key of a file, 16 bytes |
+| $k$ | the AES-256 key of a file, 32 bytes |
 | $K_{tw}$, $K_{mac}$ | the tweak key and the MAC key of a file, 32 bytes each |
 | $\lambda$ | the mask of the length byte of the padding, 1 byte |
 | $T_i$ | the tweak of block $i$, 16 bytes |
@@ -132,7 +132,7 @@ flowchart TD
     salt -.-> m3
     salt -.-> m4
 
-    m1 -- "first 16 bytes" --> ak["k<br/>AES-128 key"]
+    m1 -- "32 bytes" --> ak["k<br/>AES-256 key"]
     m2 -- "32 bytes" --> tk["K_tw<br/>tweak key"]
     m3 -- "32 bytes" --> mac["K_mac<br/>MAC key"]
     m4 -- "first byte" --> lm["λ<br/>mask of the length byte"]
@@ -146,7 +146,7 @@ flowchart TD
 
     msg["message"] --> padn["padding<br/>section 1.4"]
     lm --> padn
-    padn --> mode["CBC with tweak<br/>around AES-128<br/>sections 3.2 and 4"]
+    padn --> mode["CBC with tweak<br/>around AES-256<br/>sections 3.2 and 4"]
     ak --> mode
     D --> mode
     mode --> body["c_0 … c_(n-1)"]
@@ -169,7 +169,7 @@ Grey is what comes in, blue is done once per file, amber for every block or pair
 under K                                           bytes      what is kept of the 32 bytes of output
 
  ┌──────────────────────┬──────────┐
- │ "HappyAES 1.0.0 aes" │ salt     │                 34      the first 16: k
+ │ "HappyAES 1.0.0 aes" │ salt     │                 34      all 32: k
  │ 18 bytes             │ 16 bytes │
  └──────────────────────┴──────────┘
  ┌────────────────────────┬──────────┐
@@ -315,7 +315,7 @@ AES input         ⊕   ⊕   ⊕   ⊕   ⊕   ⊕   ⊕   ⊕   ⊕  …   ⊕
                   │   │   │   │   │   │   │   │   │       │
                   ▼   ▼   ▼   ▼   ▼   ▼   ▼   ▼   ▼       ▼
              ╔═══════════════════════════════════════════════╗
-             ║            AES-128 under k, 10 rounds         ║   section 6
+             ║            AES-256 under k, 14 rounds         ║   section 6
              ╚═══════════════════════════════════════════════╝
                   │   │   │   │   │   │   │   │   │       │
 AES output        A   A   A   A   A   A   A   A   A  …   A
@@ -382,11 +382,11 @@ Because the mask sits on both sides, the pair $(T_i, T_i)$ turns the one AES per
 flowchart LR
     subgraph file["computed once per file"]
         direction TB
-        ak["k<br/>AES-128 key, 16 B"]
+        ak["k<br/>AES-256 key, 32 B"]
         tk["K_tw, 32 B"]
         mk["K_mac, 32 B"]
         lm["λ, 1 B"]
-        ak --> ks["key schedule<br/>11 round keys"]
+        ak --> ks["key schedule<br/>15 round keys"]
         tk --> H["HMAC pad states<br/>2 compressions"]
     end
     subgraph pair["computed for every pair j"]
@@ -426,11 +426,11 @@ flowchart TD
     t1["T_i<br/>tweak, 16 B"]
     X0(("⊕"))
 
-    subgraph AES["AES-128 under k"]
+    subgraph AES["AES-256 under k"]
         A0["AddRoundKey RK_0"]
         R1["round 1<br/>SubBytes, ShiftRows,<br/>MixColumns, AddRoundKey RK_1"]
-        R2["round 2 … round 9<br/>the same with RK_2 … RK_9"]
-        R10["round 10<br/>SubBytes, ShiftRows,<br/>AddRoundKey RK_10<br/>no MixColumns"]
+        R2["round 2 … round 13<br/>the same with RK_2 … RK_13"]
+        R10["round 14<br/>SubBytes, ShiftRows,<br/>AddRoundKey RK_14<br/>no MixColumns"]
         A0 --> R1 --> R2 --> R10
     end
 
@@ -438,7 +438,7 @@ flowchart TD
     t2["T_i<br/>the same tweak"]
     ci["c_i<br/>ciphertext block, 16 B"]
     nx["chain value for block i+1"]
-    rk["RK_0 … RK_10<br/>from k, once per file"]
+    rk["RK_0 … RK_14<br/>from k, once per file"]
 
     m --> X0
     cp --> X0
@@ -468,7 +468,7 @@ Seen as a stack, from top to bottom:
            T_i            ──┐
                             ├── input side      secret, this block only
            RK_0           ──┘                   secret, the whole file
-        round 1 … round 10                      10 rounds, round keys RK_1 … RK_10
+        round 1 … round 14                      14 rounds, round keys RK_1 … RK_14
            T_i            ──── output side      the same secret tweak
            = c_i                                visible
 ```
@@ -481,7 +481,7 @@ Start with byte 0 of block $i$ (row 0, column 0) and ask which bytes of the stat
 
 ```
                           after       after          after         after          after
-                          the input   round 1        round 2       round 2        rounds 3 … 10
+                          the input   round 1        round 2       round 2        rounds 3 … 14
                           XORs        SubBytes,      SubBytes,     MixColumns,    and ⊕ T_i
                           and RK_0    ShiftRows,     ShiftRows     AddRoundKey
                                       MixColumns,
@@ -496,7 +496,7 @@ Start with byte 0 of block $i$ (row 0, column 0) and ask which bytes of the stat
    bytes                  1           4              4             16             16
 ```
 
-Round 1 spreads the byte over its column. ShiftRows of round 2 sends the four bytes of that column to four different columns (row $r$ moves $r$ columns to the left, so row 1 lands in column 3, row 2 in column 2, row 3 in column 1), and MixColumns of round 2 spreads each of them over its column: after two rounds every byte of the state depends on the byte followed, and the eight rounds after that work on a state that depends on it everywhere. Starting from any other byte gives the same counts, 1, 4, 16. The same table holds for a single *bit* instead of a byte. The output tweak XOR changes no dependence: $c_i$ depends on every bit of $m_i$, of $c_{i-1}$, of $T_i$ and of $k$.
+Round 1 spreads the byte over its column. ShiftRows of round 2 sends the four bytes of that column to four different columns (row $r$ moves $r$ columns to the left, so row 1 lands in column 3, row 2 in column 2, row 3 in column 1), and MixColumns of round 2 spreads each of them over its column: after two rounds every byte of the state depends on the byte followed, and the twelve rounds after that work on a state that depends on it everywhere. Starting from any other byte gives the same counts, 1, 4, 16. The same table holds for a single *bit* instead of a byte. The output tweak XOR changes no dependence: $c_i$ depends on every bit of $m_i$, of $c_{i-1}$, of $T_i$ and of $k$.
 
 Across blocks the chain carries it on:
 
@@ -524,14 +524,14 @@ The red box of section 4 is the diagram below. The key schedule is prepared once
 flowchart TD
     subgraph key["key schedule, once per file"]
         direction TB
-        k["k &nbsp; 16 bytes"] --> ex["key expansion of FIPS 197<br/>10 steps, each from<br/>the round key before it"]
-        ex --> rk["RK_0 … RK_10<br/>16 bytes each, RK_0 = k"]
+        k["k &nbsp; 32 bytes"] --> ex["key expansion of FIPS 197<br/>52 words, each from the word<br/>before it and the word eight before"]
+        ex --> rk["RK_0 … RK_14<br/>16 bytes each, RK_0 ‖ RK_1 = k"]
     end
     subgraph word["per 16-byte block"]
         direction TB
         x["x &nbsp; 16 bytes<br/>m_i ⊕ c_(i-1) ⊕ T_i"] --> a0["AddRoundKey RK_0"]
-        a0 --> r1["round 1 with RK_1"] --> r2["round 2 with RK_2"] --> dots["…"] --> r9["round 9 with RK_9"]
-        r9 --> r10["round 10 with RK_10<br/>without MixColumns"] --> y["A &nbsp; 16 bytes"]
+        a0 --> r1["round 1 with RK_1"] --> r2["round 2 with RK_2"] --> dots["…"] --> r9["round 13 with RK_13"]
+        r9 --> r10["round 14 with RK_14<br/>without MixColumns"] --> y["A &nbsp; 16 bytes"]
     end
     rk --> a0
     rk --> r1
@@ -550,22 +550,25 @@ One round works on the state of section 2, four rows and four columns of bytes:
 SubBytes       every byte through the S-box                                  16 bytes, each on its own
 ShiftRows      row r moves r columns to the left                             the 4 bytes of a column
                                                                              go to 4 different columns
-MixColumns     every column is multiplied by a fixed matrix over GF(2^8)     4 bytes in, 4 bytes out; not in round 10
+MixColumns     every column is multiplied by a fixed matrix over GF(2^8)     4 bytes in, 4 bytes out; not in round 14
 AddRoundKey    ⊕ RK_r                                                        position for position
 ```
 
-One step of the key expansion makes the next round key from the one before it:
+The key expansion makes 60 words of 4 bytes, four for every round key. The first eight are the key, so RK_0 and RK_1 are $k$ itself; every later word comes from the word before it and the word eight before it:
 
 ```
-RK_(r-1)   │ w0 │ w1 │ w2 │ w3 │          four words of 4 bytes
+k          │ w0 │ w1 │ w2 │ w3 │ w4 │ w5 │ w6 │ w7 │          eight words of 4 bytes: RK_0 ‖ RK_1
 
-t   =  SubWord( RotWord( w3 ) ) ⊕ rcon_r                       rcon_r = 01 02 04 08 10 20 40 80 1B 36
+for i = 8 … 59
+  t  =  w(i-1)
+  i mod 8 = 0:   t  =  SubWord( RotWord( t ) ) ⊕ rcon_(i/8)      rcon = 01 02 04 08 10 20 40
+  i mod 8 = 4:   t  =  SubWord( t )
+  w(i)  =  w(i-8) ⊕ t
 
-RK_r       │ w0 ⊕ t │ w0 ⊕ t ⊕ w1 │ … ⊕ w2 │ … ⊕ w3 │          each word the XOR of the word before it
-                                                              and the word in the same place of RK_(r-1)
+RK_r       │ w(4r) │ w(4r+1) │ w(4r+2) │ w(4r+3) │                15 round keys, r = 0 … 14
 ```
 
-After two rounds every byte of the state depends on all sixteen input bytes (section 5); after ten every output bit depends on every input bit and on every one of the 128 key bits. Decryption runs the inverse steps with the round keys in the opposite order. What is known about AES-128, and why a later format moves to AES-256, is in [ANALYSIS.md](ANALYSIS.md), section 11.
+After two rounds every byte of the state depends on all sixteen input bytes (section 5); after fourteen every output bit depends on every input bit and on every one of the 256 key bits. Decryption runs the inverse steps with the round keys in the opposite order. What is known about AES-256 is in [ANALYSIS.md](ANALYSIS.md), section 11.
 
 ## 7. Work per block and per file
 
@@ -573,14 +576,14 @@ Counted from the code, for encryption and for decryption alike:
 
 ```
 per 16-byte block
-  AES-128 encryptions        ████            1      (10 rounds; the code runs the other three lanes on zeros)
+  AES-256 encryptions        ████            1      (14 rounds; the code runs the other three lanes on zeros)
   SHA-256 compressions       █████           1.25   (1 for the tweaks: 2 per pair of blocks;
                                                      0.25 for the tag: 16 of the 64 bytes of a block of SHA-256)
   16-byte XORs               ███             3      (c_(i-1) and T_i in, T_i out)
 
 per file, before the first block
   SHA-256 compressions under K        10    (2 for the key pads of K, 2 for each of k, K_tw, K_mac, λ)
-  AES key expansions                   1    (11 round keys; with the AES instructions also the
+  AES key expansions                   1    (15 round keys; with the AES instructions also the
                                              round keys of decryption)
   SHA-256 compressions for K_tw        2    (the inner and the outer key pad, kept for every pair)
   with a phrase: Argon2               6 · 2^21 block compressions over 2 GiB with Argon2i,
@@ -591,7 +594,7 @@ per file, after the last block
                                       and ciphertext, 1 for the outer hash
 ```
 
-One bar cell is a quarter of an operation. A file of $n$ blocks takes $n$ AES-128 encryptions (or decryptions) and
+One bar cell is a quarter of an operation. A file of $n$ blocks takes $n$ AES-256 encryptions (or decryptions) and
 
 $$15 + 2\lceil n/2\rceil + \lceil (49 + 16n)/64\rceil$$
 
@@ -605,7 +608,7 @@ compressions of SHA-256:
 
 The compressions per block tend to 1.25: SHA-256 does more of the work than AES does. A guess of $K$ against the smallest file takes 9 of the 19 compressions (the MAC key and the tag) and no AES at all ([ANALYSIS.md](ANALYSIS.md), section 5.6).
 
-Measured with a key file on one core of an x86-64 machine with AES-NI under Linux, the build of the `ci` preset: 16 MiB take 0.34 s each way, 49 MB/s, and 0.72 s with the portable AES code (`-DHAPPYAES_HW_AES=OFF`); 1 MiB takes 0.03 s. A phrase adds 7.6 s with Argon2i and 1.8 s with Argon2id.
+Measured with a key file on one core of an x86-64 machine with AES-NI under Linux, the build of the `ci` preset: 16 MiB take 0.34 s each way, 49 MB/s, and 0.80 s to encrypt and 0.90 s to decrypt with the portable AES code (`-DHAPPYAES_HW_AES=OFF`); 1 MiB takes 0.03 s. A phrase adds 7.6 s with Argon2i and 1.8 s with Argon2id.
 
 ---
 

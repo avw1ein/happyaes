@@ -151,33 +151,45 @@ void sub_word(uint8_t w[4])
   wipe(q, sizeof q);
 }
 
-// The key expansion of FIPS 197, section 5.2.
-void expand_key(const uint8_t key[16], uint8_t rk[11][16])
+// The key expansion of FIPS 197, section 5.2, for a key of eight words: every eighth word goes through
+// RotWord, SubWord and the round constant, and the word four after it through SubWord alone.
+void expand_key(const uint8_t key[32], uint8_t rk[15][16])
 {
-  memcpy(rk[0], key, 16);
+  uint8_t w[240];
+  memcpy(w, key, 32);
   uint8_t rcon = 1;
-  for (int r = 1; r <= 10; r++) {
-    const uint8_t *prev = rk[r - 1];
-    uint8_t t[4] = { prev[13], prev[14], prev[15], prev[12] };
-    sub_word(t);
-    t[0] ^= rcon;
-    rcon = (uint8_t)((rcon << 1) ^ ((rcon >> 7) * 0x1B));  // the round constant is public
-    for (int i = 0; i < 4; i++) rk[r][i] = (uint8_t)(prev[i] ^ t[i]);
-    for (int i = 4; i < 16; i++) rk[r][i] = (uint8_t)(prev[i] ^ rk[r][i - 4]);
+  for (int i = 8; i < 60; i++) {
+    const uint8_t *prev = w + 4 * (i - 1);
+    uint8_t t[4];
+    if (i % 8 == 0) {
+      t[0] = prev[1];
+      t[1] = prev[2];
+      t[2] = prev[3];
+      t[3] = prev[0];
+      sub_word(t);
+      t[0] ^= rcon;
+      rcon = (uint8_t)((rcon << 1) ^ ((rcon >> 7) * 0x1B));  // the round constant is public
+    } else {
+      memcpy(t, prev, 4);
+      if (i % 8 == 4) sub_word(t);
+    }
+    for (int j = 0; j < 4; j++) w[4 * i + j] = (uint8_t)(w[4 * (i - 8) + j] ^ t[j]);
     wipe(t, sizeof t);
   }
+  memcpy(rk, w, sizeof w);
+  wipe(w, sizeof w);
 }
 
 }  // namespace
 
-Aes128::~Aes128()
+Aes256::~Aes256()
 {
   wipe(ks_, sizeof ks_);
   wipe(rk_, sizeof rk_);
   wipe(dk_, sizeof dk_);
 }
 
-bool Aes128::hardware_available()
+bool Aes256::hardware_available()
 {
 #ifdef AES_HARDWARE
   return cpu_has_aes();
@@ -186,15 +198,15 @@ bool Aes128::hardware_available()
 #endif
 }
 
-void Aes128::setkey(const uint8_t key[16])
+void Aes256::setkey(const uint8_t key[32])
 {
   setkey(key, hardware_available());
 }
 
 // Only the round keys of the code that runs are kept.
-void Aes128::setkey(const uint8_t key[16], bool hardware)
+void Aes256::setkey(const uint8_t key[32], bool hardware)
 {
-  uint8_t rk[11][16];
+  uint8_t rk[15][16];
   expand_key(key, rk);
   wipe(ks_, sizeof ks_);
   wipe(rk_, sizeof rk_);
@@ -211,7 +223,7 @@ void Aes128::setkey(const uint8_t key[16], bool hardware)
 #endif
   if (!hardware_) {
     uint8_t four[64];
-    for (int r = 0; r <= 10; r++) {
+    for (int r = 0; r <= 14; r++) {
       for (int w = 0; w < 4; w++) memcpy(four + 16 * w, rk[r], 16);
       load(ks_[r], four);
     }
@@ -220,7 +232,7 @@ void Aes128::setkey(const uint8_t key[16], bool hardware)
   wipe(rk, sizeof rk);
 }
 
-void Aes128::layer(uint8_t *b, bool encrypt) const
+void Aes256::layer(uint8_t *b, bool encrypt) const
 {
 #ifdef AES_HARDWARE
   if (hardware_) {
@@ -233,15 +245,15 @@ void Aes128::layer(uint8_t *b, bool encrypt) const
   load(q, b);
   if (encrypt) {
     add_round_key(q, ks_[0]);
-    for (int r = 1; r <= 10; r++) {
+    for (int r = 1; r <= 14; r++) {
       aes_sbox(q);
       for (int k = 0; k < 8; k++) q[k] = shift_rows(q[k]);
-      if (r < 10) mix_columns(q, t);
+      if (r < 14) mix_columns(q, t);
       add_round_key(q, ks_[r]);
     }
   } else {
-    add_round_key(q, ks_[10]);
-    for (int r = 9; r >= 0; r--) {
+    add_round_key(q, ks_[14]);
+    for (int r = 13; r >= 0; r--) {
       for (int k = 0; k < 8; k++) q[k] = inv_shift_rows(q[k]);
       aes_inv_sbox(q);
       add_round_key(q, ks_[r]);
@@ -254,7 +266,7 @@ void Aes128::layer(uint8_t *b, bool encrypt) const
   wipe(t, sizeof t);
 }
 
-void Aes128::block(uint8_t *block, bool encrypt) const
+void Aes256::block(uint8_t *block, bool encrypt) const
 {
   uint8_t b[64] = {};
   memcpy(b, block, 16);

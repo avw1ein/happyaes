@@ -20,7 +20,7 @@ Released under the MIT License (see [LICENSE](LICENSE)).
 
 What each release contains is in [CHANGELOG.md](CHANGELOG.md). See also [VISUALIZATION.md](VISUALIZATION.md) for diagrams of one block going through the cipher, [STRUCTURE.md](STRUCTURE.md) for the code layout, [TESTING.md](TESTING.md) for the tests and how to run them, and [SECURITY.md](SECURITY.md) for the threat model and how to report a problem.
 
-The security reasoning is in [ANALYSIS.md](ANALYSIS.md): the costs of the attacks in work, data and memory, the key derivation, the phrase, the tweak and the chaining, AES-128, and the choice of the key length and of the hash function. It is not an independent review.
+The security reasoning is in [ANALYSIS.md](ANALYSIS.md): the costs of the attacks in work, data and memory, the key derivation, the phrase, the tweak and the chaining, AES-256, and the choice of the key length and of the hash function. It is not an independent review.
 
 ---
 
@@ -32,22 +32,22 @@ HappyAES gives you a way to protect your data, whether you keep it at home or se
 
 It runs on Linux, on x86-64 and arm64, and a file made on one of them opens on the other, with a key file or with a phrase typed in any language: the same phrase gives the same keys on every system. Section 1 shows how to build it.
 
-The program reads and writes one file format, format 1.0.0. It is built on AES-128, the Advanced Encryption Standard with a 128-bit key: one AES-128 layer on a 128-bit block, chained (CBC), with a secret 128-bit tweak for every block, under a 256-bit key, and authenticated with HMAC-SHA-256. The key of a file is 256 bits so that the same key files and phrases will serve AES-256 in a later format. See section 2 for the reasoning behind these choices.
+The program reads and writes one file format, format 1.0.0. It is built on AES-256, the Advanced Encryption Standard with a 256-bit key: one AES-256 layer on a 128-bit block, chained (CBC), with a secret 128-bit tweak for every block, under a 256-bit key, and authenticated with HMAC-SHA-256. See section 2 for the reasoning behind these choices.
 
-Every cryptographic algorithm in HappyAES is implemented in this repository from its published standard; the program links no cryptographic library. AES-128 follows FIPS 197, SHA-256 FIPS 180-4, HMAC RFC 2104, BLAKE2b RFC 7693, Argon2i and Argon2id RFC 9106, and the CRC-32 is the IEEE 802.3 polynomial used by zlib. Each implementation is checked against the test vectors of its standard by the tests (`ctest`). AES-128 is implemented twice, with the same bytes as the result: as bitsliced code that runs on every CPU, and with the AES instructions of the CPU (AES-NI on x86-64, the ARMv8 Cryptography Extensions on arm64), which the program uses when the CPU it runs on has them. The one piece of outside material is data: the Unicode tables behind the canonical form of a phrase (section 7), generated from the Unicode Character Database into a source file; the normalisation itself is implemented here too, from Unicode Standard Annex #15, and passes the complete conformance file of that standard. Only the composition of these pieces is HappyAES's own: the tweaked chaining around AES-128 and the way the keys of a file are made, both described in section 4.
+Every cryptographic algorithm in HappyAES is implemented in this repository from its published standard; the program links no cryptographic library. AES-256 follows FIPS 197, SHA-256 FIPS 180-4, HMAC RFC 2104, BLAKE2b RFC 7693, Argon2i and Argon2id RFC 9106, and the CRC-32 is the IEEE 802.3 polynomial used by zlib. Each implementation is checked against the test vectors of its standard by the tests (`ctest`). AES-256 is implemented twice, with the same bytes as the result: as bitsliced code that runs on every CPU, and with the AES instructions of the CPU (AES-NI on x86-64, the ARMv8 Cryptography Extensions on arm64), which the program uses when the CPU it runs on has them. The one piece of outside material is data: the Unicode tables behind the canonical form of a phrase (section 7), generated from the Unicode Character Database into a source file; the normalisation itself is implemented here too, from Unicode Standard Annex #15, and passes the complete conformance file of that standard. Only the composition of these pieces is HappyAES's own: the tweaked chaining around AES-256 and the way the keys of a file are made, both described in section 4.
 
 Features:
 
 - One file format, format 1.0.0, read and written.
-- AES-128 on a 128-bit block, chained (CBC), with a secret 128-bit tweak XORed in before and after AES, so every block is encrypted by its own instance of the cipher.
+- AES-256 on a 128-bit block, chained (CBC), with a secret 128-bit tweak XORed in before and after AES, so every block is encrypted by its own instance of the cipher.
 - A 256-bit key: a key file of four 64-bit keys, or 256 bits derived from a phrase.
 - HMAC-SHA-256 authentication (256-bit key and tag), checked before decryption.
 - CRC-32 check on e-mail output.
 - Key phrase (Argon2i, or Argon2id on request, 2 GiB of memory, salted) or key file.
 - One phrase gives the same keys on every system, however it is typed (Unicode NFKC).
-- Constant-time AES-128: no key- or data-dependent memory access or branch during encryption. The same holds for the phrase on its way to the key derivation.
+- Constant-time AES-256: no key- or data-dependent memory access or branch during encryption. The same holds for the phrase on its way to the key derivation.
 - Linux on x86-64 and arm64, one file format: files made on one open on the other.
-- Self-contained: AES-128, SHA-256, HMAC, BLAKE2b, Argon2i, Argon2id and CRC-32 are implemented from their standards, with no external cryptographic library.
+- Self-contained: AES-256, SHA-256, HMAC, BLAKE2b, Argon2i, Argon2id and CRC-32 are implemented from their standards, with no external cryptographic library.
 - Easy to use.
 - Expensive to guess: every guess at a phrase costs 2 GiB of memory and about 7.6 seconds, or about 1.8 seconds for a file made with Argon2id. Encryption runs at about 49 MB/s (section 2.5).
 
@@ -85,7 +85,7 @@ The program is `build/arm64/happyaes`. The test preset sets `QEMU_LD_PREFIX=/usr
 
 *AES instructions*
 
-The build holds two implementations of AES-128: bitsliced code for every CPU, and code for the AES instructions of the CPU (AES-NI on x86-64, the ARMv8 Cryptography Extensions on arm64). The program decides when it runs: it uses the instructions when the CPU has them and the bitsliced code otherwise. The files are the same either way. Add `-DHAPPYAES_HW_AES=OFF` to the configure command to build the bitsliced code only.
+The build holds two implementations of AES-256: bitsliced code for every CPU, and code for the AES instructions of the CPU (AES-NI on x86-64, the ARMv8 Cryptography Extensions on arm64). The program decides when it runs: it uses the instructions when the CPU has them and the bitsliced code otherwise. The files are the same either way. Add `-DHAPPYAES_HW_AES=OFF` to the configure command to build the bitsliced code only.
 
 **Verifying a build.** `cmake --build --preset ci --target sbom` writes `build/ci/happyaes.cdx.json`, a CycloneDX SBOM of the program with its SHA-256; [SECURITY.md](SECURITY.md) says more.
 
@@ -152,14 +152,14 @@ A file format has its own version, which is separate from the program's. A forma
 
 | | Format 1.0.0 |
 |---|---|
-| Cipher | one AES-128 layer on a 128-bit block, CBC with a 128-bit tweak per block |
+| Cipher | one AES-256 layer on a 128-bit block, CBC with a 128-bit tweak per block |
 | Key | 256 bits: a key file of four keys, or Argon2 output from a phrase |
 | Authentication | HMAC-SHA-256, 256-bit key and tag |
 | A binary file starts with | the bytes `H`, `A`, 1, 0 |
 | An e-mail message starts with | `*BEGIN HappyAES 1.0.0 message` |
 | Smallest file | 88 bytes |
 
-Format 1.0.0 is frozen: a change to the bytes of a file or to their meaning is a format with a name and magic bytes of its own. The move to AES-256 will be such a format, and the release that makes it will not read files of format 1.0.0; decrypt them with release 1.0.0 and encrypt them again. Key files and phrases stay valid: the key K of format 1.0.0 is already 256 bits, the key length of AES-256.
+Format 1.0.0 is frozen: a change to the bytes of a file or to their meaning is a format with a name and magic bytes of its own.
 
 The rules that turn a typed phrase into a key (section 7) are part of the format. They make a phrase give the same key on every system, and they stay as they are for the whole of format 1.0.0.
 
@@ -177,10 +177,10 @@ What you get, with a key file of random keys:
 
 What you pay:
 
-- **One layer.** The cipher is a single AES-128 layer. Behind it there is no second line of defence (section 2.4).
+- **One layer.** The cipher is a single AES-256 layer. Behind it there is no second line of defence (section 2.4).
 - **Review.** HappyAES is a hobby project. Its figures are estimates from [ANALYSIS.md](ANALYSIS.md), not proofs, and nobody else has reviewed the construction.
 
-If you need a standard, reviewed construction, use AES-256-GCM or ChaCha20-Poly1305 from a reviewed library. HappyAES has AES-128 at its core, and that does not make it a standard mode: the tweaked chaining around AES-128 and the key derivation are HappyAES's own.
+If you need a standard, reviewed construction, use AES-256-GCM or ChaCha20-Poly1305 from a reviewed library. HappyAES has AES-256 at its core, and that does not make it a standard mode: the tweaked chaining around AES-256 and the key derivation are HappyAES's own.
 
 ### 2.2 Where the strength comes from
 
@@ -189,24 +189,24 @@ Two things carry it:
 - **HMAC-SHA-256 under all 256 key bits.** From the 32 key bytes and the random salt of a file, HMAC-SHA-256 makes the AES key, the key of the tweaks, the key of the authentication tag and the mask of the length byte. Each of them depends on every key bit, so no part of the key can be tested on its own: a guess needs all 256 bits and is checked on the tag. The figure 2^256 is the key length of HMAC-SHA-256.
 - **One cipher instance per block.** The secret tweak, the random salt and the random IV give every block of every file its own instance of the cipher, so an attacker never gets two blocks of one instance to compare, and never sees an input or an output of AES. This is a limit on data, not on computing, and it is the one that no budget moves. An attacker can add machines to try more keys. A block of an instance is made by your machine only, and it makes one. The stated strength depends on this rule, which is why no option switches the randomness off (section 4).
 
-### 2.3 Why AES-128, and why AES-256 later
+### 2.3 Why AES-256
 
-AES (FIPS 197) is the standard block cipher, and modern CPUs have instructions for it. Format 1.0.0 uses AES-128: a 128-bit key and a 128-bit block. The AES key of a file is never used on its own: the tweak is XORed in on both sides of AES and is secret, so no pair of an input and an output of AES is ever visible, and the AES key cannot be searched by itself. Known plaintext gives only x XOR AES(x) for an x that the attacker does not know; testing one guessed AES key against that costs a search over x, about 2^128 work, for every guess, with one block of known plaintext and negligible memory: about 2^256 work for the whole AES key, as much as the search for K. The strength of a file is therefore that of the 256-bit key K (section 2.1), not that of the 128-bit AES key.
+AES (FIPS 197) is the standard block cipher, and modern CPUs have instructions for it. Format 1.0.0 uses AES-256: a 256-bit key and a 128-bit block. The AES key of a file is never used on its own: the tweak is XORed in on both sides of AES and is secret, so no pair of an input and an output of AES is ever visible, and the AES key cannot be searched by itself. Known plaintext gives only x XOR AES(x) for an x that the attacker does not know; testing one guessed AES key against that costs a search over x, about 2^128 work, for every guess, with a few hundred blocks of known plaintext and negligible memory: about 2^384 work for the whole AES key, far more than the search for K. The strength of a file is therefore that of the 256-bit key K (section 2.1).
 
-AES-128 runs on the AES instructions of the CPU, or as bitsliced code where the CPU has none: no memory access and no branch depends on the key or the data.
+AES-256 runs on the AES instructions of the CPU, or as bitsliced code where the CPU has none: no memory access and no branch depends on the key or the data.
 
-The key K is 256 bits so that it already serves AES-256. A later format will use AES-256 with the full 32 bytes that HMAC-SHA-256 gives for the AES key, where format 1.0.0 takes the first 16. A shorter K would cap AES-256 at the length of K; 256 bits is the smallest K that does not fall below AES-256, also against a quantum computer, where Grover's search over 256 bits takes about 2^128 evaluations. HMAC-SHA-256 is the hash function that fits a 256-bit key: RFC 2104 asks for an HMAC key at least as long as the output of the hash, one output of 32 bytes is exactly one AES-256 key or the tweaks of two blocks, and the tag is 256 bits. [ANALYSIS.md](ANALYSIS.md) gives the reasoning in full.
+The AES key has the length of K: AES-256 takes the full 32 bytes that HMAC-SHA-256 gives for it, so the one layer behind the tweak stands at the level of K, about 2^256 work and about 2^128 on a quantum computer (section 2.4). A shorter K would cap AES-256 at the length of K; 256 bits is the smallest K that does not fall below AES-256, also against a quantum computer, where Grover's search over 256 bits takes about 2^128 evaluations. HMAC-SHA-256 is the hash function that fits a 256-bit key: RFC 2104 asks for an HMAC key at least as long as the output of the hash, one output of 32 bytes is exactly one AES-256 key or the tweaks of two blocks, and the tag is 256 bits. [ANALYSIS.md](ANALYSIS.md) gives the reasoning in full.
 
-This does not make HappyAES an approved cipher. AES-128 is approved; the construction around it has had no outside review.
+This does not make HappyAES an approved cipher. AES-256 is approved; the construction around it has had no outside review.
 
 ### 2.4 What one layer gives and what it does not
 
-The 2^256 comes from HMAC-SHA-256, not from AES-128. The AES layer still does two things:
+The 2^256 of a key search comes from HMAC-SHA-256: a guess is checked on the tag, and the cipher is not run. The AES layer does two things:
 
 - **It is necessary.** The tweak is XORed in before and after AES; with nothing between, the two would cancel and leave the plaintext.
 - **It keeps the HMAC values out of sight.** Someone who knows the plaintext still never sees a tweak, only what AES makes of it, so an attack on HMAC-SHA-256 that needs its outputs has nothing to start from. The one HMAC value that can be seen is the tag at the end of a file. Guessing a tag succeeds with a chance of 2^-256 per try; the generic forgery by an internal collision needs about 2^128 tagged messages under one MAC key, and every file has its own MAC key and one tag.
 
-What one layer does not give is a second line of defence. Nothing stands behind AES-128 if the rule of one instance per block is ever broken. That needs a tweak used twice under one AES key: two files of one key file with the same random 128-bit salt, a chance of about 2^-65 for 2^32 files. The blocks concerned would then be protected by AES-128 alone: about 2^128 work for a key search, about 2^64 on a quantum computer, with the data of those blocks and negligible memory.
+What one layer does not give is a second line of defence. Nothing stands behind AES-256 if the rule of one instance per block is ever broken. That needs a tweak used twice under one AES key: two files of one key file with the same random 128-bit salt, a chance of about 2^-65 for 2^32 files. The blocks concerned would then be protected by AES-256 alone: about 2^256 work for a key search, about 2^128 on a quantum computer, the same figures as the search for K, with the data of those blocks and negligible memory.
 
 Two equal inputs to AES within one file need about 2^64 blocks (256 EiB) for an even chance, and even then the attacker cannot see them, because the tweaks are secret. The quantum attacks on tweaked constructions of this kind (Simon's algorithm) need the encryption under the secret key to be run on a superposition of inputs; files are made by the owner's machine only, so there is no such access.
 
@@ -223,7 +223,7 @@ Measured on an Intel Core Ultra 7 265 under Linux, on one core, with program 1.0
 | | Format 1.0.0 |
 |---|---|
 | 1 MiB with a key file, each way | 0.03 s |
-| 16 MiB with a key file, each way | 0.34 s, about 49 MB/s (0.72 s with the bitsliced AES code, `-DHAPPYAES_HW_AES=OFF`) |
+| 16 MiB with a key file, each way | 0.34 s, about 49 MB/s (0.80 s to encrypt and 0.90 s to decrypt with the bitsliced AES code, `-DHAPPYAES_HW_AES=OFF`) |
 | A phrase, default (Argon2i, 2 GiB, 6 passes, 4 lanes) | adds about 7.6 s |
 | A phrase with `argon2id` (2 GiB, 1 pass, 4 lanes) | adds about 1.8 s |
 | Peak memory with a phrase | 2.0 GiB |
@@ -237,15 +237,15 @@ The figures in this section are estimates from [ANALYSIS.md](ANALYSIS.md), not p
 
 ## 3. How does it work?
 
-Encryption works on blocks of 128 bits, the block of AES. Every block goes through one AES-128 encryption under the AES key of the file, with a *tweak* XORed into it before AES and into the result after it. The blocks are chained (CBC): before the tweak, every block is XORed with the previous ciphertext block, the first one with a random IV.
+Encryption works on blocks of 128 bits, the block of AES. Every block goes through one AES-256 encryption under the AES key of the file, with a *tweak* XORed into it before AES and into the result after it. The blocks are chained (CBC): before the tweak, every block is XORed with the previous ciphertext block, the first one with a random IV.
 
 | | Format 1.0.0 |
 |---|---|
 | Block | 128 bits |
-| Cipher steps | 1, AES-128 under the AES key of the file |
+| Cipher steps | 1, AES-256 under the AES key of the file |
 | Tweak of a block | 128 bits, secret |
 | Key | 256 bits: the four lines of a key file, or what the phrase derivation gives |
-| AES key | 128 bits, made for every file from the 256 key bits and the salt |
+| AES key | 256 bits, made for every file from the 256 key bits and the salt |
 
 The key K is 256 bits: the four lines of a key file, or 32 bytes that Argon2 makes from the phrase. HMAC-SHA-256 makes the AES key, the key of the tweaks and the key of the authentication tag from all 256 bits and the random salt of the file, so every bit of the key influences every step, and two files encrypted with the same key file share no key.
 
@@ -271,13 +271,13 @@ Every key of a file is made with HMAC-SHA-256 under K from a label and the salt.
 
 | Key | How it is made |
 |---|---|
-| AES key, 16 bytes | the first 16 bytes of HMAC-SHA-256 under K of `HappyAES 1.0.0 aes` and the salt |
+| AES key, 32 bytes | HMAC-SHA-256 under K of `HappyAES 1.0.0 aes` and the salt |
 | Tweak key, 32 bytes | HMAC-SHA-256 under K of `HappyAES 1.0.0 tweak` and the salt |
 | MAC key, 32 bytes | HMAC-SHA-256 under K of `HappyAES 1.0.0 mac` and the salt |
 | Mask of the length byte | the first byte of HMAC-SHA-256 under K of `HappyAES 1.0.0 pad` and the salt |
 | Tweaks of blocks 2j and 2j + 1, 16 bytes each | HMAC-SHA-256 under the tweak key of `HappyAES 1.0.0 block` and the number j as 8 bytes, most significant first: the first 16 bytes are the tweak of block 2j, the last 16 that of block 2j + 1; the first block is number 0 |
 
-So every bit of K and every bit of the salt matters to every key and tweak, and two files made with the same key file share none of them. A later format with AES-256 takes all 32 bytes of the first line as its AES key.
+So every bit of K and every bit of the salt matters to every key and tweak, and two files made with the same key file share none of them.
 
 ### 4.2 One block
 
@@ -292,7 +292,7 @@ Step  1: XOR with the previous ciphertext block (a random
          16-byte IV for the first one). This is Cipher Block
          Chaining (CBC).
 Step  2: XOR with the 128-bit tweak of the block.
-Step  3: AES-128 encryption with the AES key of the file.
+Step  3: AES-256 encryption with the AES key of the file.
 Step  4: XOR with the same tweak. The result is the ciphertext
          block.
 ```
@@ -360,7 +360,7 @@ key=sample.key
 
 Examine the file `sample.key` to see how to construct a key file. It's an ASCII file with four 64-bit keys in hexadecimal: four lines of 16 hexadecimal digits, 32 bytes in all, which make the 256-bit key K. Every bit counts. A key is the first word of its line; what follows it on the line is a comment. Empty lines and lines that start with `;` are skipped, spaces and tabs before a key are allowed, and what follows the fourth key is not read. The lines may end in LF, CR LF or CR, and the file may start with a byte order mark or be UTF-16 with one, as some editors write it. Anything else is error 5, and the message names the file, never its contents. The program reads the key file into memory that is locked in RAM where the system allows it and wiped after use (section 8).
 
-Fill it with random values, for example from `/dev/urandom` or a password manager; four random keys give the cipher its full 256 bits. The same key file serves format 1.0.0 and the later format with AES-256.
+Fill it with random values, for example from `/dev/urandom` or a password manager; four random keys give the cipher its full 256 bits.
 
 **NEVER use `sample.key` for real data.** It is published together with this program, so anyone can decrypt what you encrypt with it. It is meant for the demonstration in section 1 only.
 
@@ -419,7 +419,7 @@ Against a quantum computer the effective strength of a phrase halves (Grover's a
 
 ## 8. Intramural security
 
-This kind of security is not trivial because, for example, original files won't be destroyed. If you work on a computer connected to a LAN or WAN, it's also possible for someone else to peek at your computer. HappyAES keeps your data in a single buffer that is encrypted or decrypted in place and wiped after writing, and erases keys and the phrase from memory when it is done with them, also when it stops with an error. It reads the phrase and the key file without stdio, so no library buffer keeps a copy. It asks the system to keep the keys, the text of the key file, the phrase and the working variables of the cipher in RAM, and the 2 GiB of the phrase derivation as well when the system allows it. Your data is not locked, because it can be as large as the file, and without enough locked memory the system can still swap any of this to disk; encrypted swap is the remedy, and hibernation (suspend to disk) writes all of RAM to disk whatever a program locked, so do not hibernate while you work with secrets, or encrypt the disk. AES-128 runs on the AES instructions of the CPU or, where the CPU has none, as bitsliced code, so its running time and memory access pattern do not depend on the key or the data; the Argon2id phrase derivation reads memory at data-dependent addresses after its first half pass, which Argon2i, the default, does not; see [ANALYSIS.md](ANALYSIS.md).
+This kind of security is not trivial because, for example, original files won't be destroyed. If you work on a computer connected to a LAN or WAN, it's also possible for someone else to peek at your computer. HappyAES keeps your data in a single buffer that is encrypted or decrypted in place and wiped after writing, and erases keys and the phrase from memory when it is done with them, also when it stops with an error. It reads the phrase and the key file without stdio, so no library buffer keeps a copy. It asks the system to keep the keys, the text of the key file, the phrase and the working variables of the cipher in RAM, and the 2 GiB of the phrase derivation as well when the system allows it. Your data is not locked, because it can be as large as the file, and without enough locked memory the system can still swap any of this to disk; encrypted swap is the remedy, and hibernation (suspend to disk) writes all of RAM to disk whatever a program locked, so do not hibernate while you work with secrets, or encrypt the disk. AES-256 runs on the AES instructions of the CPU or, where the CPU has none, as bitsliced code, so its running time and memory access pattern do not depend on the key or the data; the Argon2id phrase derivation reads memory at data-dependent addresses after its first half pass, which Argon2i, the default, does not; see [ANALYSIS.md](ANALYSIS.md).
 
 All of the following is best effort: a failing call is ignored and the program carries on, and none of it is a boundary against root, who can read any process.
 
@@ -467,7 +467,7 @@ The program ends with one of sixteen levels: 0 when all went well, and 1 to 15 f
 
 ## 10. Disclaimer
 
-HappyAES encrypts text files or executables in format 1.0.0: AES-128 on 128-bit blocks in CBC, every block with its own 128-bit tweak, under a 256-bit key, authenticated with HMAC-SHA-256. Intramural security is not trivial.
+HappyAES encrypts text files or executables in format 1.0.0: AES-256 on 128-bit blocks in CBC, every block with its own 128-bit tweak, under a 256-bit key, authenticated with HMAC-SHA-256. Intramural security is not trivial.
 
 The Advanced Encryption Standard (AES) is a standard of the U.S. National Institute of Standards and Technology, FIPS 197.
 

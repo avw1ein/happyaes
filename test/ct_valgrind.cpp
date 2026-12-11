@@ -9,7 +9,7 @@
 //
 // Run alone the program only exercises the same code and prints ok.
 //
-// In scope: the key schedule and the layer of AES-128 (the portable code, and the glue around the AES
+// In scope: the key schedule and the layer of AES-256 (the portable code, and the glue around the AES
 // instructions of the CPU where the build and the CPU have them), SHA-256, HMAC, BLAKE2b, the MAC
 // compare, the hex decoding of key files, the key derivation from a key file and from a phrase through
 // Argon2i, the cipher in CBC mode with its tweaks, padding, and seal. The canonical form of a phrase (the
@@ -79,17 +79,17 @@ static int leak()
 int main(int argc, char **argv)
 {
   if (argc > 1 && strcmp(argv[1], "--leak") == 0) return leak() > 100;
-  // AES-128: a secret key through the key schedule, then secret data through the layer, both directions.
+  // AES-256: a secret key through the key schedule, then secret data through the layer, both directions.
   // The portable code is the one that has to be free of secret branches and addresses; the code for the
   // AES instructions has none to begin with and is run where the build and the CPU have it. The key and
-  // the block are those of FIPS 197 appendix C.1, so the answer is known.
-  for (int hardware = 0; hardware < (Aes128::hardware_available() ? 2 : 1); hardware++) {
-    uint8_t key[16], data[64], copy[64];
-    for (int i = 0; i < 16; i++) key[i] = (uint8_t)i;
+  // the block are those of FIPS 197 appendix C.3, so the answer is known.
+  for (int hardware = 0; hardware < (Aes256::hardware_available() ? 2 : 1); hardware++) {
+    uint8_t key[32], data[64], copy[64];
+    for (int i = 0; i < 32; i++) key[i] = (uint8_t)i;
     for (int i = 0; i < 64; i++) data[i] = (uint8_t)(0x11 * (i % 16));
-    static const uint8_t answer[16] = { 0x69, 0xc4, 0xe0, 0xd8, 0x6a, 0x7b, 0x04, 0x30, 0xd8, 0xcd, 0xb7, 0x80, 0x70, 0xb4, 0xc5, 0x5a };
+    static const uint8_t answer[16] = { 0x8e, 0xa2, 0xb7, 0xca, 0x51, 0x67, 0x45, 0xbf, 0xea, 0xfc, 0x49, 0x90, 0x4b, 0x49, 0x60, 0x89 };
     secret(key, sizeof key);
-    Aes128 a;
+    Aes256 a;
     a.setkey(key, hardware == 1);
     memcpy(copy, data, sizeof copy);
     secret(copy, sizeof copy);
@@ -295,7 +295,7 @@ int main(int argc, char **argv)
   }
 
   if (fails) return 1;
-  puts("ok: no branch or address depends on a secret in AES-128, SHA-256, HMAC, BLAKE2b, ct_equal, the hex decoder, key derivation (key file, and a phrase through Argon2i), the cipher and seal; "
+  puts("ok: no branch or address depends on a secret in AES-256, SHA-256, HMAC, BLAKE2b, ct_equal, the hex decoder, key derivation (key file, and a phrase through Argon2i), the cipher and seal; "
        "nor on the phrase in its canonical form");
   return 0;
 }

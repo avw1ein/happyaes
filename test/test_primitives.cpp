@@ -73,7 +73,7 @@ static uint8_t fips_aes_sbox(uint8_t x)
 }
 
 // MB/s of one pass of the AES layer over data in memory, measured for a tenth of a second.
-static double aes_speed(const Aes128 &a)
+static double aes_speed(const Aes256 &a)
 {
   Buf data(1 << 16);
   randbytes(data.data(), data.size());
@@ -414,7 +414,7 @@ int main()
     check("crc32 check value", got, "cbf43926");
   }
 
-  // AES-128. First the S-box circuits, on every byte, against the S-box computed from its definition
+  // AES-256. First the S-box circuits, on every byte, against the S-box computed from its definition
   // (and that against the two values FIPS 197 names).
   {
     if (fips_aes_sbox(0x00) != 0x63 || fips_aes_sbox(0x53) != 0xED) { puts("FAIL: the reference AES S-box"); fails++; }
@@ -434,36 +434,37 @@ int main()
     }
   }
 
-  // AES-128 against published vectors, both directions: FIPS 197 appendix B and appendix C.1, one word
-  // at a time, and the four blocks of SP 800-38A F.1.1 as the four words of one layer. The portable code
+  // AES-256 against published vectors, both directions: FIPS 197 appendix C.3 and the second block of
+  // SP 800-38A F.1.5, one word at a time, and the four blocks of SP 800-38A F.1.5 as the four words of one
+  // layer. The portable code
   // always, and the code for the AES instructions where the build and the CPU have them.
   {
-    const bool hw = Aes128::hardware_available();
+    const bool hw = Aes256::hardware_available();
     struct { const char *k, *p, *c; } v[] = {
-      { "2b7e151628aed2a6abf7158809cf4f3c", "3243f6a8885a308d313198a2e0370734", "3925841d02dc09fbdc118597196a0b32" },
-      { "000102030405060708090a0b0c0d0e0f", "00112233445566778899aabbccddeeff", "69c4e0d86a7b0430d8cdb78070b4c55a" },
+      { "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", "00112233445566778899aabbccddeeff", "8ea2b7ca516745bfeafc49904b496089" },
+      { "603deb1015ca71be2b73aef0857d77811f352c073b6108d72d9810a30914dff4", "ae2d8a571e03ac9c9eb76fac45af8e51", "591ccb10d410ed26dc5ba74a31362870" },
     };
-    const char *ecb_key = "2b7e151628aed2a6abf7158809cf4f3c";
+    const char *ecb_key = "603deb1015ca71be2b73aef0857d77811f352c073b6108d72d9810a30914dff4";
     const char *ecb_plain = "6bc1bee22e409f96e93d7e117393172aae2d8a571e03ac9c9eb76fac45af8e5130c81c46a35ce411e5fbc1191a0a52eff69f2445df4f9b17ad2b417be66c3710";
-    const char *ecb_cipher = "3ad77bb40d7a3660a89ecaf32466ef97f5d3d58503b9699de785895a96fdbaaf43b1cd7f598ece23881b00e3ed0306887b0c785e27e8ad3f8223207104725dd4";
+    const char *ecb_cipher = "f3eed1bdb5d2a03c064b5a7e3db181f8591ccb10d410ed26dc5ba74a31362870b6ed21b99ca6f4f9f153e7b1beafed1d23304b7a39f9f3ff067d8d8f9e24ecc7";
     for (int path = 0; path < (hw ? 2 : 1); path++) {
       const bool hardware = path == 1;
       const std::string name = hardware ? "aes (CPU instructions) " : "aes (portable) ";
       for (auto &t : v) {
-        uint8_t k[16], x[16];
-        unhex(t.k, k, 16);
+        uint8_t k[32], x[16];
+        unhex(t.k, k, 32);
         unhex(t.p, x, 16);
-        Aes128 a;
+        Aes256 a;
         a.setkey(k, hardware);
         a.block(x, true);
         check((name + "encrypt " + t.k).c_str(), hex(x, 16), t.c);
         a.block(x, false);
         check((name + "decrypt " + t.k).c_str(), hex(x, 16), t.p);
       }
-      uint8_t k[16], x[64];
-      unhex(ecb_key, k, 16);
+      uint8_t k[32], x[64];
+      unhex(ecb_key, k, 32);
       unhex(ecb_plain, x, 64);
-      Aes128 a;
+      Aes256 a;
       a.setkey(k, hardware);
       a.layer(x, true);
       check((name + "layer encrypt").c_str(), hex(x, 64), ecb_cipher);
@@ -472,12 +473,12 @@ int main()
 
       // Random keys and blocks: decryption inverts encryption, the layer is four independent words, a key
       // set again replaces the one before, and what the destructor leaves does not depend on the key.
-      alignas(Aes128) static uint8_t room[2][sizeof(Aes128)];
+      alignas(Aes256) static uint8_t room[2][sizeof(Aes256)];
       for (int t = 0; t < 200; t++) {
-        uint8_t key[2][16], p[64], c[64], z[64];
+        uint8_t key[2][32], p[64], c[64], z[64];
         randbytes(&key[0][0], sizeof key);
         randbytes(p, sizeof p);
-        Aes128 *r[2] = { new (room[0]) Aes128, new (room[1]) Aes128 };
+        Aes256 *r[2] = { new (room[0]) Aes256, new (room[1]) Aes256 };
         r[0]->setkey(key[1], hardware);
         r[0]->setkey(key[0], hardware);
         r[1]->setkey(key[1], hardware);
@@ -498,8 +499,8 @@ int main()
         r[1]->layer(z, true);
         if (!memcmp(c, z, 64)) { printf("FAIL: %sthe key has no effect\n", name.c_str()); fails++; }
         const bool differ = memcmp(room[0], room[1], sizeof room[0]) != 0;
-        r[0]->~Aes128();
-        r[1]->~Aes128();
+        r[0]->~Aes256();
+        r[1]->~Aes256();
         if (!differ || memcmp(room[0], room[1], sizeof room[0]) != 0) { printf("FAIL: %sround keys are left behind by the destructor\n", name.c_str()); fails++; }
       }
     }
@@ -507,11 +508,11 @@ int main()
     // The two implementations give the same bytes, for random keys and blocks.
     if (hw) {
       for (int t = 0; t < 1000; t++) {
-        uint8_t key[16], x[64], y[64];
+        uint8_t key[32], x[64], y[64];
         randbytes(key, sizeof key);
         randbytes(x, sizeof x);
         memcpy(y, x, 64);
-        Aes128 portable, hardware;
+        Aes256 portable, hardware;
         portable.setkey(key, false);
         hardware.setkey(key, true);
         portable.layer(x, true);
@@ -527,12 +528,12 @@ int main()
       puts("skipped: AES portable code against the AES instructions of the CPU (the build or the CPU has none)");
     }
 
-    uint8_t key[16];
+    uint8_t key[32];
     randbytes(key, sizeof key);
-    Aes128 portable, chosen;
+    Aes256 portable, chosen;
     portable.setkey(key, false);
     chosen.setkey(key);
-    printf("info: AES-128, one pass over data in memory: portable code %.0f MB/s", aes_speed(portable));
+    printf("info: AES-256, one pass over data in memory: portable code %.0f MB/s", aes_speed(portable));
     if (hw) printf(", the AES instructions of the CPU %.0f MB/s (what the program uses here)\n", aes_speed(chosen));
     else puts(" (what the program uses here: the build or the CPU has no AES instructions)");
   }
@@ -655,7 +656,7 @@ int main()
     uint8_t s[SALT_LEN];
     for (int i = 0; i < SALT_LEN; i++) s[i] = (uint8_t)(0xa0 + i);
     const KeyMaterial km = derive_keys(ki, s, KEYFILE_KDF);
-    check("AES key", hex(km.aeskey, sizeof km.aeskey), "12fa07dfc73ca2260fea92c9c99e0642");
+    check("AES key", hex(km.aeskey, sizeof km.aeskey), "12fa07dfc73ca2260fea92c9c99e06428d739444c32b1493a95c890d56b6b3a6");
     check("tweak key", hex(km.tweakkey, 32), "74a942ec11025e84009df38b5364b176e934ee13707da9093282c381d4b5117d");
     check("MAC key", hex(km.mackey, 32), "8b357ff2aa364520ab238f74f5604a2b1c058236ba8d5c0995f3febe678c4617");
     if (km.lenmask != 0x27) { puts("FAIL: mask of the length byte"); fails++; }
@@ -665,7 +666,7 @@ int main()
     uint8_t x[16], t[32];
     for (int i = 0; i < 16; i++) x[i] = (uint8_t)(255 - i);
     c.encrypt_block(x);
-    check("encrypt_block known answer", hex(x, 16), "e54ee3aefa214886d3bbb2920a19449e");
+    check("encrypt_block known answer", hex(x, 16), "aeaaae8a9988927c5dbba73beb524ad0");
     c.decrypt_block(x);
     bool id = true;
     for (int i = 0; i < 16; i++) id &= x[i] == (uint8_t)(255 - i);
@@ -682,7 +683,7 @@ int main()
     Buf ct = data;
     c.cbc_encrypt(ct.data(), ct.size(), iv.data());
     check("CBC known answer", hex(ct.data(), ct.size()),
-          "b41f5326349945ffc2ee8831b8c6318a0d6d9986939688a81aca045c5d33693725c7ed8544a466aa6ab5e26d64c22e06");
+          "54a87e8d85812be160be141c4e62bda883a705f0290d07a489a879907e44d38f087c50d1cd8e6ea34e0083144552768e");
     c.cbc_decrypt(ct.data(), ct.size(), iv.data());
     if (ct != data) { puts("FAIL: CBC round trip"); fails++; }
 
@@ -763,7 +764,7 @@ int main()
   // The cipher with random keys: CBC and back, equal plaintext blocks, the AES key and the tweak key, the
   // tweak per block, and diffusion both ways.
   {
-    uint8_t aeskey[16], tweakkey[32], iv16[16];
+    uint8_t aeskey[32], tweakkey[32], iv16[16];
     randbytes(aeskey, sizeof aeskey);
     randbytes(tweakkey, sizeof tweakkey);
     randbytes(iv16, sizeof iv16);
@@ -787,8 +788,8 @@ int main()
     }
 
     const Buf base = enc(c, one, iv16);
-    for (int bit : { 0, 61, 127 }) {
-      uint8_t alt[16];
+    for (int bit : { 0, 127, 128, 255 }) {
+      uint8_t alt[32];
       memcpy(alt, aeskey, sizeof alt);
       alt[bit / 8] ^= (uint8_t)(0x80 >> (bit % 8));
       if (diffbits(base.data(), enc(HappyAesCipher(alt, tweakkey), one, iv16).data(), 16) < 34) { printf("FAIL: AES key bit %d has no effect\n", bit); fails++; }
@@ -825,7 +826,7 @@ int main()
     // What the destructor leaves does not depend on the keys: two ciphers that differ in every key are
     // the same bytes afterwards (round keys and the keyed HMAC states are gone).
     alignas(HappyAesCipher) static uint8_t room[2][sizeof(HappyAesCipher)];
-    uint8_t aeskey2[16], tweakkey2[32];
+    uint8_t aeskey2[32], tweakkey2[32];
     randbytes(aeskey2, sizeof aeskey2);
     randbytes(tweakkey2, sizeof tweakkey2);
     HappyAesCipher *r[2] = { new (room[0]) HappyAesCipher(aeskey, tweakkey), new (room[1]) HappyAesCipher(aeskey2, tweakkey2) };
@@ -844,7 +845,7 @@ int main()
     memcpy(ki.key, key, sizeof ki.key);
     const KeyMaterial base = derive_keys(ki, salt, KEYFILE_KDF);
     auto shares_a_key = [&](const KeyMaterial &o) {
-      return !memcmp(o.tweakkey, base.tweakkey, 32) || !memcmp(o.mackey, base.mackey, 32) || !memcmp(o.aeskey, base.aeskey, 16);
+      return !memcmp(o.tweakkey, base.tweakkey, 32) || !memcmp(o.mackey, base.mackey, 32) || !memcmp(o.aeskey, base.aeskey, 32);
     };
     for (int bit = 0; bit < KEY_LEN * 8; bit += 3) {
       KeyInput alt;
@@ -858,7 +859,7 @@ int main()
       s2[bit / 8] ^= (uint8_t)(0x80 >> (bit % 8));
       if (shares_a_key(derive_keys(ki, s2, KEYFILE_KDF))) { printf("FAIL: salt bit %d leaves a key as it was\n", bit); fails++; }
     }
-    if (!memcmp(base.tweakkey, base.mackey, 32) || !memcmp(base.aeskey, base.mackey, 16) || !memcmp(base.aeskey, base.tweakkey, 16)) { puts("FAIL: keys that should differ are equal"); fails++; }
+    if (!memcmp(base.tweakkey, base.mackey, 32) || !memcmp(base.aeskey, base.mackey, 32) || !memcmp(base.aeskey, base.tweakkey, 32)) { puts("FAIL: keys that should differ are equal"); fails++; }
 
     alignas(KeyMaterial) static uint8_t room[2][sizeof(KeyMaterial)];
     uint8_t s2[SALT_LEN];
@@ -1487,7 +1488,7 @@ int main()
   }
 
   if (fails) return 1;
-  puts("ok: BLAKE2b, SHA-256, HMAC-SHA-256, Argon2id, Argon2i, AES-128 and CRC-32 known answers; KDF bounds; AES S-box circuits exhaustive; "
+  puts("ok: BLAKE2b, SHA-256, HMAC-SHA-256, Argon2id, Argon2i, AES-256 and CRC-32 known answers; KDF bounds; AES S-box circuits exhaustive; "
        "AES portable code and CPU instructions agree; keys, block, tweak and CBC known answers; padding; container; "
        "key, salt, tweak key and tweak dependence; avalanche both ways; what the destructors leave; fresh salt and IV per container; "
        "the magic and the e-mail text; errors as exceptions; key file parser; secret buffers; "

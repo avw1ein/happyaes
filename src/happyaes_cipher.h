@@ -7,12 +7,12 @@
 #include "common.h"
 #include "sha256.h"
 
-// The cipher of format 1.0.0: one layer of AES-128 on a 128-bit block, wrapped in CBC with a 128-bit
+// The cipher of format 1.0.0: one layer of AES-256 on a 128-bit block, wrapped in CBC with a 128-bit
 // XEX tweak per block. The tweaks are HMAC-SHA-256 under the tweak key, which depends on every key bit
 // and on the salt (keys.h), so every block of every file is encrypted by its own instance of the cipher.
 class HappyAesCipher {
 public:
-  HappyAesCipher(const uint8_t aeskey[16], const uint8_t tweakkey[32]);
+  HappyAesCipher(const uint8_t aeskey[32], const uint8_t tweakkey[32]);
 
   void encrypt_block(uint8_t *b) const;
   void decrypt_block(uint8_t *b) const;
@@ -27,7 +27,7 @@ public:
   void cbc_decrypt(uint8_t *p, size_t n, const uint8_t *iv) const;
 
 private:
-  Aes128 aes_;
+  Aes256 aes_;
   Hmac256 tweakmac_;  // keyed once; pad states are reused for every pair of blocks
 };
 

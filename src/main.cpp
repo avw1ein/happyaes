@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Andy van Wezel
 //
-// HappyAES - file encryption with AES-128 and a tweak per block, for Linux on x86-64 and arm64.
+// HappyAES - file encryption with AES-256 and a tweak per block, for Linux on x86-64 and arm64.
 //
 // Build: cmake --preset default && cmake --build --preset default
 
@@ -47,7 +47,7 @@ void usage()
     "              Argon2id (HAPPYAES_ARGON2ID=1) is about four times faster. A word goes before\n"
     "              a variable. Decryption needs no word.\n"
     " requirelock  Optional, with phrase: stop (error 15) if the 2 GiB cannot be locked in RAM.\n\n"
-    "*HappyAES encrypts textfiles or executables in format " FORMAT_NAME ": AES-128 on\n"
+    "*HappyAES encrypts textfiles or executables in format " FORMAT_NAME ": AES-256 on\n"
     " 128-bit blocks in CBC, every block with its own 128-bit tweak, under a 256-bit key.\n"
     " Output is authenticated (HMAC-SHA-256).\n"
     "*HappyAES is free software released under the MIT License (see the LICENSE file),\n"
