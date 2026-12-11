@@ -337,7 +337,7 @@ Linux runners, on the binaries it publishes; its log has the same lines. What to
 
 | Build | Expected `skipped:` lines and left-out tests |
 |---|---|
-| `ci`, native | none, unless the lock limit is below 1 MiB (memory locking tests), the kernel has no `memfd_secret` or refuses it (`secret_map`), the account cannot give a file to another user (a FIFO of another user), or the build or the CPU has no AES instructions (the comparison of the two AES implementations) |
+| `ci`, native | the same file in another case, on a case-sensitive file system (the default on Linux); otherwise none, unless the lock limit is below 1 MiB (memory locking tests), the kernel has no `memfd_secret` or refuses it (`secret_map`), the account cannot give a file to another user (a FIFO of another user), or the build or the CPU has no AES instructions (the comparison of the two AES implementations) |
 | portable AES | the comparison of the two AES implementations |
 | static | the preloaded scan is left out (the scan binary scans) |
 | sanitizers | the residue scan, error 7 with too little memory, the stack scrub test and the locking tests; `ct_valgrind` is not built |

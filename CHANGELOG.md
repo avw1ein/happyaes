@@ -10,7 +10,7 @@ the text of the GitHub Release (the skill make-release, `.github/skills/make-rel
 
 ## [Unreleased]
 
-## [1.0.0] - 2026-12-11
+## [1.0.0] - 2026-12-12
 
 The first release, and file format HappyAES 1.0.0.
 
