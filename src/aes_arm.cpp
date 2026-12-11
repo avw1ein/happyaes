@@ -1,0 +1,55 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Andy van Wezel
+//
+// AES-128 with the ARMv8 Cryptography Extensions, for arm64 (aes_hw.h). The build compiles this file,
+// and no other, with the compiler flag for the AES instructions. AESE adds the round key before
+// SubBytes and ShiftRows, so the last round key of the cipher is added apart; AESD likewise.
+
+#include "aes_hw.h"
+
+#if defined(__aarch64__)
+
+#include <arm_neon.h>
+
+void aes_hw_inverse_keys(const uint8_t rk[11][16], uint8_t dk[11][16])
+{
+  vst1q_u8(dk[0], vld1q_u8(rk[10]));
+  for (int r = 1; r < 10; r++) vst1q_u8(dk[r], vaesimcq_u8(vld1q_u8(rk[10 - r])));
+  vst1q_u8(dk[10], vld1q_u8(rk[0]));
+}
+
+void aes_hw_encrypt(const uint8_t rk[11][16], uint8_t *b)
+{
+  uint8x16_t s0 = vld1q_u8(b), s1 = vld1q_u8(b + 16), s2 = vld1q_u8(b + 32), s3 = vld1q_u8(b + 48);
+  for (int r = 0; r < 9; r++) {
+    const uint8x16_t k = vld1q_u8(rk[r]);
+    s0 = vaesmcq_u8(vaeseq_u8(s0, k));
+    s1 = vaesmcq_u8(vaeseq_u8(s1, k));
+    s2 = vaesmcq_u8(vaeseq_u8(s2, k));
+    s3 = vaesmcq_u8(vaeseq_u8(s3, k));
+  }
+  const uint8x16_t k9 = vld1q_u8(rk[9]), k10 = vld1q_u8(rk[10]);
+  vst1q_u8(b, veorq_u8(vaeseq_u8(s0, k9), k10));
+  vst1q_u8(b + 16, veorq_u8(vaeseq_u8(s1, k9), k10));
+  vst1q_u8(b + 32, veorq_u8(vaeseq_u8(s2, k9), k10));
+  vst1q_u8(b + 48, veorq_u8(vaeseq_u8(s3, k9), k10));
+}
+
+void aes_hw_decrypt(const uint8_t dk[11][16], uint8_t *b)
+{
+  uint8x16_t s0 = vld1q_u8(b), s1 = vld1q_u8(b + 16), s2 = vld1q_u8(b + 32), s3 = vld1q_u8(b + 48);
+  for (int r = 0; r < 9; r++) {
+    const uint8x16_t k = vld1q_u8(dk[r]);
+    s0 = vaesimcq_u8(vaesdq_u8(s0, k));
+    s1 = vaesimcq_u8(vaesdq_u8(s1, k));
+    s2 = vaesimcq_u8(vaesdq_u8(s2, k));
+    s3 = vaesimcq_u8(vaesdq_u8(s3, k));
+  }
+  const uint8x16_t k9 = vld1q_u8(dk[9]), k10 = vld1q_u8(dk[10]);
+  vst1q_u8(b, veorq_u8(vaesdq_u8(s0, k9), k10));
+  vst1q_u8(b + 16, veorq_u8(vaesdq_u8(s1, k9), k10));
+  vst1q_u8(b + 32, veorq_u8(vaesdq_u8(s2, k9), k10));
+  vst1q_u8(b + 48, veorq_u8(vaesdq_u8(s3, k9), k10));
+}
+
+#endif
