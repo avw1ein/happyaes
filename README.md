@@ -59,7 +59,9 @@ HappyAES has no dependencies. It needs only a C++11 compiler and CMake; it uses 
 
 ### Get the program
 
-**Build.** The repository is private; with access to it, build the program from source. The steps are three: configure, build, test (the tests need 2 GiB of free memory).
+**Download.** The [releases](https://github.com/avw1ein/happyaes/releases) carry a binary for each system, `happyaes-X.Y.Z-linux-x86_64` and `happyaes-X.Y.Z-linux-arm64`, with `SHA256SUMS`, an SBOM and two attestations for each. The binaries are static: they run on any 64-bit Linux, whatever its C library. They are not signed with a key of their own; [SECURITY.md](SECURITY.md) says how to check a download. Make it executable (`chmod +x`) and copy it to a directory in your `PATH` as `happyaes`. Or build it yourself.
+
+**Build.** The repository is public: clone it (`git clone https://github.com/avw1ein/happyaes.git`) and build the program from source. The steps are three: configure, build, test (the tests need 2 GiB of free memory).
 
 ```sh
 # needs g++ or clang++ and cmake (3.21 or newer for the presets); use your distribution's packages
@@ -87,9 +89,9 @@ The program is `build/arm64/happyaes`. The test preset sets `QEMU_LD_PREFIX=/usr
 
 The build holds two implementations of AES-256: bitsliced code for every CPU, and code for the AES instructions of the CPU (AES-NI on x86-64, the ARMv8 Cryptography Extensions on arm64). The program decides when it runs: it uses the instructions when the CPU has them and the bitsliced code otherwise. The files are the same either way. Add `-DHAPPYAES_HW_AES=OFF` to the configure command to build the bitsliced code only.
 
-**Verifying a build.** `cmake --build --preset ci --target sbom` writes `build/ci/happyaes.cdx.json`, a CycloneDX SBOM of the program with its SHA-256; [SECURITY.md](SECURITY.md) says more.
+**Verifying a build.** `cmake --build --preset ci --target sbom` writes `build/ci/happyaes.cdx.json`, a CycloneDX SBOM of the program with its SHA-256; [SECURITY.md](SECURITY.md) says more, and how to verify a download.
 
-**Systems and tests.** The tests run locally: the unit tests, the end-to-end tests with the real program (a phrase typed into a terminal included), a search of the exited process's memory for secrets, and a check that files made by the x86-64 build and by the arm64 build open in both. The arm64 build is tested under QEMU user mode unless it is built on an arm64 machine. What depends on your setup (your terminal, your shell profile, a machine with less than 2 GiB free) is not covered. [TESTING.md](TESTING.md) says what is tested and what is not.
+**Systems and tests.** The tests run locally: the unit tests, the end-to-end tests with the real program (a phrase typed into a terminal included), a search of the exited process's memory for secrets, and a check that files made by the x86-64 build and by the arm64 build open in both. The arm64 build is tested under QEMU user mode unless it is built on an arm64 machine. The release binaries are built and tested natively on GitHub's Linux runners for x86-64 and arm64. What depends on your setup (your terminal, your shell profile, a machine with less than 2 GiB free) is not covered. [TESTING.md](TESTING.md) says what is tested and what is not.
 
 ### First run
 

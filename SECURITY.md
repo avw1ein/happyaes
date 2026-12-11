@@ -2,8 +2,8 @@
 
 ## Reporting a problem
 
-The repository is private, so there is no public issue tracker. Report a problem to the owner,
-Andy van Wezel, directly. Give what is needed to understand and reproduce it (the system, the
+The repository is public, but only its owner can open issues or pull requests or comment there,
+so there is no public issue tracker. Report a problem to the owner, Andy van Wezel, directly. Give what is needed to understand and reproduce it (the system, the
 version, the command, a file that shows it), and leave out anything that is a real secret. If a
 flaw would put people's files at risk before it is fixed, say first only that you have a report
 and what it concerns, and agree on how to hand it over.
@@ -117,10 +117,24 @@ Named, because the test machines cannot show them (details in [TESTING.md](TESTI
   on such a CPU and takes the bitsliced code has not been seen;
 - your own terminal emulator and shell profile.
 
+## Verifying a download
+
+Every release carries `SHA256SUMS`, a CycloneDX SBOM for each binary, and two attestations for each
+binary, made by the release workflow on the GitHub runner that built it: its build provenance (which
+workflow, commit and runner made it) and its SBOM. With the GitHub CLI (2.49 or newer):
+
+```sh
+sha256sum -c SHA256SUMS
+gh attestation verify happyaes-X.Y.Z-linux-x86_64 --repo avw1ein/happyaes
+gh attestation verify happyaes-X.Y.Z-linux-x86_64 --repo avw1ein/happyaes --predicate-type https://cyclonedx.org/bom
+```
+
+The same for `happyaes-X.Y.Z-linux-arm64`. The binaries are not signed with a key of their own; the
+attestations are what ties them to the tagged commit and the workflow that built them.
+
 ## Verifying a build
 
-There are no signed releases and no downloads: you build the program yourself from the repository
-(README, section 1). What there is to check is the binary you built:
+A binary you build yourself from the repository (README, section 1) is checked the same way:
 
 ```sh
 cmake --build --preset ci --target sbom      # writes build/ci/happyaes.cdx.json

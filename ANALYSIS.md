@@ -572,7 +572,7 @@ $$15 + 2\lceil n/2\rceil + \lceil (49 + 16n)/64\rceil$$
 
 compressions of SHA-256: 10 for the keys, 2 for the key pads of the tweak key, 2 for each pair of blocks, and for the tag 2 for its key pads, one for the outer hash and $\lceil (49 + 16n)/64\rceil$ for header and ciphertext. That is 19 for the smallest file and 29 for the 10 blocks of [test/format-1.0.0/hello.bin](test/format-1.0.0/hello.bin).
 
-**Tested.** The statements marked **(tested)** are checked by the tests of the suite, built and run locally with `cmake --preset ci && cmake --build --preset ci && ctest --preset ci` on Linux x86-64, and with the preset `arm64` for Linux arm64, cross-built and run under QEMU user mode or built on an arm64 machine. A test fails when its statement does not hold. [TESTING.md](TESTING.md) describes the tests.
+**Tested.** The statements marked **(tested)** are checked by the tests of the suite, built and run locally with `cmake --preset ci && cmake --build --preset ci && ctest --preset ci` on Linux x86-64, and with the preset `arm64` for Linux arm64, cross-built and run under QEMU user mode or built on an arm64 machine; the release workflow runs them again on the static release binaries, natively on Linux runners for x86-64 (`ubuntu-22.04`) and arm64 (`ubuntu-22.04-arm`). A test fails when its statement does not hold. [TESTING.md](TESTING.md) describes the tests.
 
 | Check | Test |
 |---|---|

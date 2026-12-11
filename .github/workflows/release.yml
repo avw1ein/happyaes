@@ -1,0 +1,226 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Andy van Wezel
+#
+# Publishes a release when a version tag such as v1.0.0 is pushed. It builds and tests the program on
+# the two systems it is released for, each on a Linux runner of its own architecture, makes a CycloneDX
+# SBOM for each binary, attests the build provenance of each binary and its SBOM, and attaches the
+# binaries, the SBOMs and SHA256SUMS to a GitHub Release. The text of the release is the section of
+# CHANGELOG.md for the version.
+#
+#   happyaes-X.Y.Z-linux-x86_64   Linux, x86-64, a static PIE: it needs no library of the system
+#   happyaes-X.Y.Z-linux-arm64    Linux, arm64, the same
+#
+# The attestations, and how to verify them:
+#
+#   build provenance   gh attestation verify <binary> --repo avw1ein/happyaes
+#   SBOM               gh attestation verify <binary> --repo avw1ein/happyaes --predicate-type https://cyclonedx.org/bom
+#
+# Started by hand (Run workflow) it is a dry run: it builds, tests and makes the SBOMs, keeps them as
+# artifacts, and publishes and attests nothing.
+#
+# This is the only workflow of the repository, and it runs on Linux runners only. Every other check runs
+# on the local machine (TESTING.md section 1).
+
+name: release
+
+on:
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: The tagged commit must be on main
+        if: github.event_name == 'push'
+        run: |
+          git fetch origin main
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main || {
+            echo "the tagged commit $GITHUB_SHA is not on main" >&2
+            exit 1
+          }
+
+      - name: The tag must name the program version
+        id: version
+        run: |
+          version=$(sed -n 's/^#define PACKAGE_VERSION "\(.*\)"/\1/p' src/version.h)
+          if [ "$GITHUB_EVENT_NAME" = push ] && [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "tag $GITHUB_REF_NAME does not match PACKAGE_VERSION $version in src/version.h" >&2
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: The changelog must describe this version
+        env:
+          version: ${{ steps.version.outputs.version }}
+        run: |
+          mkdir notes
+          awk -v v="$version" '
+            /^## \[/ { on = (index($0, "## [" v "]") == 1); next }
+            on { print }
+          ' CHANGELOG.md > notes/notes.md
+          if ! grep -q '[^[:space:]]' notes/notes.md; then
+            if [ "$GITHUB_EVENT_NAME" = push ]; then
+              echo "CHANGELOG.md has no entry for $version: add a '## [$version] - date' section" >&2
+              exit 1
+            fi
+            echo "(dry run: no changelog entry for $version yet)" > notes/notes.md
+          fi
+          {
+            echo ""
+            echo "The binaries are static PIEs for 64-bit Linux and are not signed. Check a download against"
+            echo "\`SHA256SUMS\` and with \`gh attestation verify <file> --repo $GITHUB_REPOSITORY\`, or build from source."
+            echo ""
+            echo "Full changelog: https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/CHANGELOG.md"
+          } >> notes/notes.md
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: changelog-notes
+          path: notes
+
+  build:
+    needs: prepare
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: linux-x86_64, os: ubuntu-22.04 }
+          - { name: linux-arm64, os: ubuntu-22.04-arm }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # The preset ci (warnings are errors), static: the C and C++ libraries are in the binary (built on
+      # Ubuntu 22.04, whose glibc is the one it carries). Each runner builds natively, and the tests,
+      # the check of the hardening of the binary among them, run on that very binary.
+      - name: Build and test
+        run: |
+          cmake --preset ci -DHAPPYAES_STATIC=ON
+          cmake --build --preset ci
+          ctest --preset ci
+          file build/ci/happyaes
+          file build/ci/happyaes | grep -q "static" || { echo "the binary is not static" >&2; exit 1; }
+
+      - name: The program must say its version
+        env:
+          version: ${{ needs.prepare.outputs.version }}
+        run: |
+          banner=$(build/ci/happyaes 2>&1 || true)
+          echo "$banner" | head -n 3
+          echo "$banner" | grep -q "HappyAES $version" || { echo "the banner does not name $version" >&2; exit 1; }
+
+      - name: SBOM, and the files named after the release
+        env:
+          version: ${{ needs.prepare.outputs.version }}
+        run: |
+          cmake --build --preset ci --target sbom
+          mkdir dist
+          name="happyaes-$version-${{ matrix.name }}"
+          cp build/ci/happyaes "dist/$name"
+          cp build/ci/happyaes.cdx.json "dist/$name.cdx.json"
+          ls -l dist
+          head -c 1500 "dist/$name.cdx.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-${{ matrix.name }}
+          path: dist
+
+  # One job per file: an attestation names exactly one subject, and a failed one must not hide
+  # behind the other.
+  attest:
+    needs: [prepare, build]
+    if: github.event_name == 'push'
+    strategy:
+      fail-fast: false
+      matrix:
+        name: [linux-x86_64, linux-arm64]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write      # sign the attestation
+      attestations: write  # store the attestation
+    env:
+      FILE: happyaes-${{ needs.prepare.outputs.version }}-${{ matrix.name }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-${{ matrix.name }}
+          path: dist
+
+      # Without sbom-path or a predicate this attests the build provenance of the binary: which
+      # workflow, commit and runner made it. It is what `gh attestation verify` checks by default.
+      # The NODE_OPTIONS are those that actions/attest-build-provenance sets around the same call.
+      - name: Attest the build provenance of the binary
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        env:
+          NODE_OPTIONS: '--max-http-header-size=32768'
+        with:
+          subject-path: dist/${{ env.FILE }}
+
+      # With sbom-path this makes an SBOM attestation, as the deprecated actions/attest-sbom did;
+      # that action was a wrapper around this one and set the same NODE_OPTIONS.
+      - name: Attest the SBOM to the binary
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        env:
+          NODE_OPTIONS: '--max-http-header-size=32768'
+        with:
+          subject-path: dist/${{ env.FILE }}
+          sbom-path: dist/${{ env.FILE }}.cdx.json
+
+  publish:
+    needs: [prepare, build, attest]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write  # create the release and upload its files
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: changelog-notes
+          path: notes
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-linux-x86_64
+          path: dist
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-linux-arm64
+          path: dist
+
+      - name: Verify attestations
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for file in dist/happyaes-*; do
+            case "$file" in *.cdx.json) continue ;; esac
+            gh attestation verify "$file" --repo "$GITHUB_REPOSITORY"
+            gh attestation verify "$file" --repo "$GITHUB_REPOSITORY" --predicate-type https://cyclonedx.org/bom
+          done
+
+      - name: SHA256SUMS
+        run: |
+          cd dist
+          ls -l
+          [ "$(ls happyaes-*.cdx.json | wc -l)" = 2 ] || { echo "expected 2 SBOMs" >&2; exit 1; }
+          [ "$(ls happyaes-* | grep -vc '\.cdx\.json$')" = 2 ] || { echo "expected 2 binaries" >&2; exit 1; }
+          sha256sum happyaes-* > SHA256SUMS
+          cat SHA256SUMS
+
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          version: ${{ needs.prepare.outputs.version }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/* \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --title "HappyAES $version" --notes-file notes/notes.md

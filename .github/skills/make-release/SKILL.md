@@ -1,15 +1,24 @@
 ---
 name: make-release
-description: Make a HappyAES release locally. Use when asked to make, cut, publish or tag a release, bump the version, or "release X.Y.Z". Knows the two separate versions (program version vs file format version), the files each one touches, the local checks, the release binaries for Linux x86-64 and arm64 with their SBOMs and checksums, and what to do when something fails. Nothing runs on GitHub Actions.
+description: Make a HappyAES release. Use when asked to make, cut, publish or tag a release, bump the version, or "release X.Y.Z". Knows the two separate versions (program version vs file format version), the files each one touches, the local checks, the tag-triggered release workflow on the Linux runners (x86-64 and arm64) with its SBOMs, attestations and checksums, and what to do when something fails.
 ---
 
 # Making a HappyAES release
 
-A release is a **version tag** `vX.Y.Z` on `main` and a GitHub Release in the private repository
-`avw1ein/happyaes` with four files made on the local machine: `happyaes-X.Y.Z-linux-x86_64`,
-`happyaes-X.Y.Z-linux-arm64` (both static PIEs), their CycloneDX SBOMs (`.cdx.json`) and `SHA256SUMS`. The
-repository has no workflows: the tag and the release start nothing, and every build and test below runs
-here. Everything before the tag is yours to do and verify; the tag is the point of no return.
+A release is a **version tag** `vX.Y.Z` on `main`. Pushing the tag runs
+[release.yml](../../workflows/release.yml), the one workflow of the repository, on Linux runners only: it
+builds and tests `happyaes-X.Y.Z-linux-x86_64` on `ubuntu-22.04` and `happyaes-X.Y.Z-linux-arm64` on
+`ubuntu-22.04-arm` (both static PIEs), makes a CycloneDX SBOM (`.cdx.json`) for each, attests the build
+provenance and the SBOM of each binary, and creates the GitHub Release in the public repository
+`avw1ein/happyaes` with the two binaries, the two SBOMs and `SHA256SUMS`. Every check before the tag runs on
+the local machine. Everything before the tag is yours to do and verify; the tag is the point of no return.
+
+Pushing, starting and watching runs is the work of the runner monitor, a subagent on a small model
+(Claude Haiku): the runner-driven-development skill
+([../runner-driven-development/SKILL.md](../runner-driven-development/SKILL.md)) has its rules, its commands
+and the text of the brief. You commit locally, hand over, do not wait, and read its report once. Do not run
+`git push`, `gh workflow run` or `gh run watch` yourself. Without a small model at hand, push nothing and give
+the owner the commands.
 
 ## Two versions, never mix them up
 
@@ -42,6 +51,8 @@ here. Everything before the tag is yours to do and verify; the tag is the point 
 ## 2. Pre-flight checks (stop and report on any failure)
 
 - `git status --porcelain` is empty, `main` is checked out, `gh auth status` works.
+- The tag is new: `git fetch origin --tags`, then `git tag -l vX.Y.Z` and `git ls-remote --tags origin vX.Y.Z`
+  are both empty.
 - The tools: g++ and clang++, cmake 3.21 or newer, valgrind (with `valgrind/memcheck.h`), g++-aarch64-linux-gnu,
   qemu-user with qemu-user-binfmt, binutils for aarch64 (objdump), and about 3 GiB of free memory for the
   phrase tests.
@@ -61,51 +72,77 @@ here. Everything before the tag is yours to do and verify; the tag is the point 
    must be one that TESTING.md names as skipped on this machine.
 6. Commit only the intended files with a message such as `Release X.Y.Z` and the co-author trailer.
 
-## 4. Build the release files
+## 4. Push the commit and try the release workflow
 
-From the release commit, in a fresh directory:
+The brief for the runner monitor, as its `Do:` line, with `release (dry run)` as the workflow to expect and a
+time budget of 60 minutes:
 
-```
-rm -rf build/release-x86_64 build/release-arm64 dist && mkdir dist
-cmake --preset ci -B build/release-x86_64 -DHAPPYAES_STATIC=ON
-cmake --build build/release-x86_64 && ctest --test-dir build/release-x86_64 --output-on-failure
-cmake --build build/release-x86_64 --target sbom
-cmake --preset arm64 -B build/release-arm64 -DHAPPYAES_STATIC=ON
-cmake --build build/release-arm64 && QEMU_LD_PREFIX=/usr/aarch64-linux-gnu ctest --test-dir build/release-arm64 --output-on-failure
-cmake --build build/release-arm64 --target sbom
-cp build/release-x86_64/happyaes dist/happyaes-X.Y.Z-linux-x86_64
-cp build/release-x86_64/happyaes.cdx.json dist/happyaes-X.Y.Z-linux-x86_64.cdx.json
-cp build/release-arm64/happyaes dist/happyaes-X.Y.Z-linux-arm64
-cp build/release-arm64/happyaes.cdx.json dist/happyaes-X.Y.Z-linux-arm64.cdx.json
-(cd dist && sha256sum happyaes-* > SHA256SUMS)
+```text
+Push main (git push origin main), then start the release workflow on main as a dry run
+(gh workflow run release.yml --ref main) and watch it. When it has succeeded, download its artifacts into
+a new temporary directory and report the file names, the output of `file` for each binary, the banner line
+of the x86-64 binary run without arguments, and the SHA-256 sums of the files.
 ```
 
-Check: `file dist/happyaes-*` says static-pie for both architectures; each SBOM names its platform
-(`linux-x86_64`, `linux-aarch64`) and the hash of its binary; `dist/happyaes-X.Y.Z-linux-x86_64` run without
-arguments prints the usage text with `HappyAES X.Y.Z`, and so does the arm64 one under QEMU.
+A push of `main` starts nothing; the dry run does everything but attest and publish, and a failure on one of
+the two runners (a new compiler warning on Ubuntu 22.04, a runner label that went away, a skip that the local
+machine does not have) is better found before the tag. Fix forward with a normal commit and a new hand-off.
+Do not tag until the dry run of the release commit has passed.
 
 ## 5. Tag and publish (the irreversible step: this is where the go-ahead is needed)
 
 ```
-git push origin main
 git tag -a vX.Y.Z -m "HappyAES X.Y.Z"
-git push origin vX.Y.Z
-sed -n '/^## \[X.Y.Z\]/,/^## \[/p' CHANGELOG.md | sed '$d' > /tmp/notes.md
-gh release create vX.Y.Z dist/* --title "HappyAES X.Y.Z" --notes-file /tmp/notes.md
 ```
+
+You make the tag locally, after the owner's go-ahead. The runner monitor pushes it and watches the release,
+with this `Do:` line, `release` as the workflow to expect and a time budget of 90 minutes:
+
+```text
+The owner has given the go-ahead for release X.Y.Z. Push the tag vX.Y.Z (git push origin vX.Y.Z) and
+watch the release run of the tag. When it has succeeded, run the commands of section 6 of
+.github/skills/make-release/SKILL.md and report the names of the assets, the result of sha256sum -c, the
+result of each gh attestation verify, and the banner line. If the run fails, report the tail of its log,
+and do nothing else: delete no tag and no release.
+```
+
+The workflow then: checks that the tagged commit is on `main`, that the tag is `v` + `PACKAGE_VERSION` and
+that `CHANGELOG.md` has a section for the version (`prepare`); builds with the preset `ci` and
+`-DHAPPYAES_STATIC=ON`, runs the whole `ctest`, checks that the binary is static and that its banner names
+the version, and makes the SBOM with the target `sbom` (`build`, natively on each runner); attests the build
+provenance and the SBOM of each binary (`attest`, one job per file, `actions/attest` without and with
+`sbom-path`); and, when all of that succeeded, verifies the attestations, writes `SHA256SUMS` over the
+binaries and the SBOMs and runs `gh release create --verify-tag --notes-file` with the changelog section
+(`publish`).
 
 ## 6. Verify the release
 
-`gh release view vX.Y.Z` lists the five files. Download them into an empty directory
-(`gh release download vX.Y.Z`), run `sha256sum -c SHA256SUMS`, and decrypt `hello.haes` with `sample.key`
-using the downloaded x86-64 binary.
+The runner monitor runs these as part of its brief of section 5; you read the output in its report.
+
+```sh
+gh release view vX.Y.Z --json url,assets --jq '.url, (.assets[].name)'   # 5 assets: 2 binaries, 2 SBOMs, SHA256SUMS
+d=$(mktemp -d) && gh release download vX.Y.Z --dir "$d" && (cd "$d" && sha256sum -c SHA256SUMS)
+for a in x86_64 arm64; do
+  gh attestation verify "$d/happyaes-X.Y.Z-linux-$a" --repo avw1ein/happyaes                                              # build provenance
+  gh attestation verify "$d/happyaes-X.Y.Z-linux-$a" --repo avw1ein/happyaes --predicate-type https://cyclonedx.org/bom   # SBOM
+done
+chmod +x "$d"/happyaes-X.Y.Z-linux-* && "$d/happyaes-X.Y.Z-linux-x86_64" 2>&1 | head -n 1                  # HappyAES X.Y.Z
+"$d/happyaes-X.Y.Z-linux-x86_64" act=d in=hello.haes out="$d/hello.txt" key=sample.key && head -n 3 "$d/hello.txt"
+```
+
+`file` says static-pie for both architectures, and each SBOM names its platform and the hash of its binary.
+`gh attestation` needs gh 2.49 or newer. Clean up the temp directory.
 
 ## 7. When something goes wrong
 
-- **A check fails before the tag:** fix it with a normal commit and start again at section 3, step 5.
-- **The tag exists but the release is wrong:** never move or reuse a tag. Fix files with
-  `gh release upload vX.Y.Z <file> --clobber`, the notes with `gh release edit vX.Y.Z --notes-file`. A wrong
-  binary gets a new patch release.
+- **The run fails before the release is created** (the `publish` job creates it; `attest` may already have
+  attested files of a release that never appears, which is harmless): nothing is published. If the cause is
+  the commit, delete the tag (`git push origin :refs/tags/vX.Y.Z && git tag -d vX.Y.Z`, by a brief for the
+  monitor), fix it with a normal commit and start again at section 3, step 5. A job that no runner took is
+  restarted by the monitor by its rule for runners that do not come.
+- **The release exists** (even a bad one): never move or reuse the tag; users may have the files. Fix the
+  notes with `gh release edit vX.Y.Z --notes-file <section>`. A wrong binary gets a new patch release.
+- A tag whose name is not `v<number>.<number>.<number>` does not start the workflow.
 
 ## Appendix: a release with a new file format
 

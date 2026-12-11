@@ -42,9 +42,12 @@ The first release, and file format HappyAES 1.0.0.
   its target through a temporary file; stack protector, fortified sources, full RELRO and a non-executable
   stack, with IBT and shadow stack on x86-64 and PAC and BTI on arm64; a static PIE with
   `-DHAPPYAES_STATIC=ON`.
-- **Tests, all run locally:** known answers for every primitive and for the keys, block, tweaks and CBC of
-  the format (computed by an implementation outside the program); end-to-end tests of the binary, the
-  memory residue scan, the phrase typed into a terminal; the constant-time checks (Valgrind Memcheck, the
-  disassembly gate and a statistical timing test); the hardening of the binary; the Unicode tables against
-  the Unicode data. TESTING.md, section 1 has the list.
+- **Tests, run locally and, for a release, on the Linux runners of both architectures:** known answers for
+  every primitive and for the keys, block, tweaks and CBC of the format (computed by an implementation
+  outside the program); end-to-end tests of the binary, the memory residue scan, the phrase typed into a
+  terminal; the constant-time checks (Valgrind Memcheck, the disassembly gate and a statistical timing
+  test); the hardening of the binary; the Unicode tables against the Unicode data. TESTING.md, section 1 has the list.
 - **A CycloneDX SBOM** of a built binary: `cmake --build --preset ci --target sbom`.
+- **Release binaries** for Linux x86-64 and arm64, static PIEs built and tested on GitHub's Linux runners
+  of each architecture, with `SHA256SUMS`, an SBOM for each and attestations of its build provenance and its
+  SBOM (`gh attestation verify`; SECURITY.md, "Verifying a download").

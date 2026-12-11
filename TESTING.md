@@ -4,7 +4,10 @@ What is tested, how, why each test is built the way it is, and what the tests ca
 code layout see [STRUCTURE.md](STRUCTURE.md); for the cryptographic reasoning, [ANALYSIS.md](ANALYSIS.md);
 for what the program promises, [SECURITY.md](SECURITY.md) and the [README](README.md). Everything is built
 and tested on the local machine: Linux on x86-64 natively, and Linux on arm64 as a cross build under QEMU
-user mode or natively on an arm64 machine. The repository has no GitHub workflows. The *Rules* of
+user mode or natively on an arm64 machine. The one GitHub workflow, the release
+([release.yml](.github/workflows/release.yml)), builds the two static release binaries natively on Linux
+runners (`ubuntu-22.04` for x86-64, `ubuntu-22.04-arm` for arm64) and runs the whole `ctest` on them before it
+publishes them. The *Rules* of
 section 2 are the part to read before changing a test, a platform file or the build.
 
 ## 1. What runs
@@ -322,7 +325,8 @@ asks, Argon2i; decryption follows the header. The text has all 256 byte values a
 
 ## 7. Reading and using the local results
 
-Every result is a local one: there is no other machine that runs the tests. What to look at:
+Every result before a release is a local one. The release workflow runs the tests once more on its two
+Linux runners, on the binaries it publishes; its log has the same lines. What to look at:
 
 - **The `ok:`, `info:` and `skipped:` lines.** `ctest -V` (the presets do it) keeps them in the output, and
   `ctest --output-on-failure` shows the output of a failed test. A single test runs with
@@ -338,6 +342,7 @@ Every result is a local one: there is no other machine that runs the tests. What
 | static | the preloaded scan is left out (the scan binary scans) |
 | sanitizers | the residue scan, error 7 with too little memory, the stack scrub test and the locking tests; `ct_valgrind` is not built |
 | `arm64` under QEMU | error 7 with too little memory, `secret_map`; the preloaded scan, `ct_valgrind` and `ct_timing` are left out |
+| release runners (static, x86-64 and arm64) | those of `ci`, native, and of static; `ct_valgrind` is not built (the runners have no Valgrind) |
 
 - **The `info:` lines of `primitives`.** Which AES code the program uses on this machine and what one pass
   of a layer over data in memory does with it (MB/s, the portable code next to the AES instructions where
