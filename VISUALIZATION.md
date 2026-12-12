@@ -1,4 +1,4 @@
-# HappyAES 1.0.0 in pictures: one block
+# HappyAES 1.0.1 in pictures: one block
 
 HappyAES writes and reads one file format, HappyAES 1.0.0: one AES-256 layer on a block of 16 bytes, in CBC mode with a secret tweak for every block. The format is frozen: a change to it needs a new format name and magic.
 

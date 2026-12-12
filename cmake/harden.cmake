@@ -32,7 +32,37 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
     happyaes_add_flag(-fcf-protection=full)  # IBT and shadow stack markers
   else()
     happyaes_add_flag(-mbranch-protection=standard)  # PAC and BTI
-    add_link_options(-Wl,-z,force-bti)
+    # The linker writes the BTI marker only when every object of the link has it, and a CPU with BTI
+    # then stops the program at an indirect branch into code without landing pads. -z force-bti would
+    # write the marker over a C library built without BTI (the static glibc of Ubuntu 22.04 and 24.04),
+    # so the marker is left to the linker. HAPPYAES_BTI says whether this toolchain gives it: a small
+    # program, linked as the program is (static or not), read back; the hardening test holds the
+    # program to it.
+    set(probe ${CMAKE_BINARY_DIR}/bti-probe)
+    file(WRITE ${probe}/probe.cpp
+      "#include <cstring>\n#include <stdexcept>\n#include <vector>\n"
+      "int main(int argc, char **) {\n"
+      "  std::vector<char> v(static_cast<size_t>(argc) * 64);\n"
+      "  std::memset(v.data(), 1, v.size());\n"
+      "  try { if (argc > 5) throw std::runtime_error(\"probe\"); } catch (const std::exception &) { return 2; }\n"
+      "  return v[0] - 1;\n"
+      "}\n")
+    set(probe_libs "")
+    if(HAPPYAES_STATIC)
+      set(probe_libs -static-pie)
+    endif()
+    try_compile(probe_ok ${probe}/build ${probe}/probe.cpp
+      COMPILE_DEFINITIONS -mbranch-protection=standard
+      LINK_LIBRARIES ${probe_libs}
+      COPY_FILE ${probe}/probe)
+    set(HAPPYAES_BTI OFF)
+    if(probe_ok AND CMAKE_READELF)
+      execute_process(COMMAND ${CMAKE_READELF} -n ${probe}/probe OUTPUT_VARIABLE probe_notes ERROR_QUIET)
+      if(probe_notes MATCHES "BTI")
+        set(HAPPYAES_BTI ON)
+      endif()
+    endif()
+    message(STATUS "BTI marker from this toolchain: ${HAPPYAES_BTI}")
   endif()
 
   # Checks of the C library on buffer sizes. Needs optimisation, clashes with the sanitizers, and

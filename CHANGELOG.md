@@ -10,6 +10,20 @@ the text of the GitHub Release (the skill make-release, `.github/skills/make-rel
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-12
+
+The file format is unchanged: HappyAES 1.0.0.
+
+### Fixed
+
+- **The arm64 release binary starts on CPUs with BTI** (ARMv8.5 and later, such as Graviton 3 and 4 and
+  Neoverse N2, V1 and V2). In 1.0.0 the arm64 build linked with `-z force-bti`, which marked the
+  static binary as protected by BTI although the static C library of the release runner has no BTI, so that
+  such a CPU stopped it at startup with an illegal instruction; the build links without it. The linker sets the BTI marker where every part
+  of the program has BTI, and the `hardening` test requires the marker exactly when a probe program linked
+  by the same toolchain gets it. The arm64 release binary has PAC and no BTI marker; the x86-64 binary is
+  unchanged.
+
 ## [1.0.0] - 2026-12-12
 
 The first release, and file format HappyAES 1.0.0.

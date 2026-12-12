@@ -151,7 +151,7 @@ if(HAPPYAES_BUILD_TESTS)
   add_test(NAME primitives COMMAND test_primitives)
   if(HAPPYAES_HARDEN)
     add_test(NAME hardening
-      COMMAND ${CMAKE_COMMAND} -DBINARY=$<TARGET_FILE:happyaes> -DSTATIC=${HAPPYAES_STATIC} -DREADELF=${CMAKE_READELF} -DOBJDUMP=${CMAKE_OBJDUMP}
+      COMMAND ${CMAKE_COMMAND} -DBINARY=$<TARGET_FILE:happyaes> -DSTATIC=${HAPPYAES_STATIC} -DBTI=${HAPPYAES_BTI} -DREADELF=${CMAKE_READELF} -DOBJDUMP=${CMAKE_OBJDUMP}
               -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/check_hardening.cmake)
   endif()
   # End-to-end tests: the real binary.

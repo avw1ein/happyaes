@@ -12,7 +12,7 @@ HappyAES is a one-person project with no independent review. Expect a reply, not
 
 ## What is supported
 
-Release 1.0.0 and `main`, on Linux on x86-64 and on arm64. The program reads and writes one file
+Release 1.0.1 and `main`, on Linux on x86-64 and on arm64. The program reads and writes one file
 format, format 1.0.0 (one AES-256 layer, CBC with a 128-bit tweak per block, HMAC-SHA-256, a
 256-bit key). The format does not change: a change to the bytes of a file or to their meaning is a
 format with a name and magic bytes of its own, announced in the [changelog](CHANGELOG.md), so a
@@ -105,8 +105,10 @@ Named, because the test machines cannot show them (details in [TESTING.md](TESTI
   constant-time checks with Valgrind and the timing test on arm64 need a native arm64 machine; the
   disassembly report covers arm64;
 - on arm64: that the data-independent timing mode (DIT) is switched on by a CPU that has it, that
-  BTI is enforced (the marker is in the file; whether the kernel maps it `PROT_BTI` is not
-  observed), and the `memfd_secret` mapping, which QEMU does not provide;
+  BTI is enforced where the file carries the marker (QEMU enforces it, as an arm64 CPU with BTI
+  does; whether the kernel maps the program `PROT_BTI` is not observed). The marker is in the file
+  when every part of the program has BTI: in a build with a C library built for BTI, and not in the
+  release binary, whose static C library (that of Ubuntu 22.04) has none, and the `memfd_secret` mapping, which QEMU does not provide;
 - error 7 under a limit on the address space on arm64: QEMU does not hold the guest to such a
   limit, so that test is skipped there;
 - the `memfd_secret` mapping of the 2 GiB table itself: the test machine has a lock limit far below

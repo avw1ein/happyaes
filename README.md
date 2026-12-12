@@ -1,4 +1,4 @@
-# HappyAES 1.0.0
+# HappyAES 1.0.1
 
 Copyright (C) by Andy van Wezel, 2026.
 Released under the MIT License (see [LICENSE](LICENSE)).
@@ -436,7 +436,7 @@ All of the following is best effort: a failing call is ignored and the program c
 
 The word `requirelock` on the command line (in any position, at most once), or `HAPPYAES_REQUIRE_LOCK=1` in the environment, turns a table that could not be locked in RAM into an error; it concerns phrase mode only, which is where the 2 GiB table is, and either one is enough: the program stops with level 15 before it writes anything. Without it a table that cannot be locked is used anyway, and encrypted swap is the remedy. An ordinary user has an `ulimit -l` far below 2 GiB, so the setting is mostly for machines where the limit is raised on purpose (`ulimit -l unlimited` as root, `LimitMEMLOCK=infinity` in a service, `setcap cap_ipc_lock+ep` on the program).
 
-The program itself is built with the hardening of the compiler and the linker: stack protection, `_FORTIFY_SOURCE=3`, a position-independent executable with read-only relocations and a stack that cannot be executed, and control-flow protection (IBT and shadow stack on x86-64, PAC and BTI on arm64); the build checks the result. Nothing here protects against malware that runs as you.
+The program itself is built with the hardening of the compiler and the linker: stack protection, `_FORTIFY_SOURCE=3`, a position-independent executable with read-only relocations and a stack that cannot be executed, and control-flow protection (IBT and shadow stack on x86-64, PAC on arm64, and BTI where every part of the program has it, which the static release binary does not, since its C library has no BTI); the build checks the result. Nothing here protects against malware that runs as you.
 
 ---
 

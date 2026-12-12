@@ -81,8 +81,16 @@ time budget of 60 minutes:
 Push main (git push origin main), then start the release workflow on main as a dry run
 (gh workflow run release.yml --ref main) and watch it. When it has succeeded, download its artifacts into
 a new temporary directory and report the file names, the output of `file` for each binary, the banner line
-of the x86-64 binary run without arguments, and the SHA-256 sums of the files.
+of the x86-64 binary run without arguments, the result of decrypting hello.haes with each binary (the arm64
+one under QEMU on a CPU with BTI), and the SHA-256 sums of the files:
+  chmod +x <dir>/release-*/happyaes-*-linux-x86_64 <dir>/release-*/happyaes-*-linux-arm64
+  <x86-64 binary> act=dm in=hello.haes out=<dir>/x.txt key=sample.key
+  qemu-aarch64 -cpu max <arm64 binary> act=dm in=hello.haes out=<dir>/a.txt key=sample.key
+  cmp <dir>/x.txt <dir>/a.txt && head -n 1 <dir>/x.txt
 ```
+
+The arm64 runner's CPU may have no BTI, so a binary that a CPU with BTI stops can pass every test there;
+`qemu-aarch64 -cpu max` enforces BTI.
 
 A push of `main` starts nothing; the dry run does everything but attest and publish, and a failure on one of
 the two runners (a new compiler warning on Ubuntu 22.04, a runner label that went away, a skip that the local
@@ -102,7 +110,7 @@ with this `Do:` line, `release` as the workflow to expect and a time budget of 9
 The owner has given the go-ahead for release X.Y.Z. Push the tag vX.Y.Z (git push origin vX.Y.Z) and
 watch the release run of the tag. When it has succeeded, run the commands of section 6 of
 .github/skills/make-release/SKILL.md and report the names of the assets, the result of sha256sum -c, the
-result of each gh attestation verify, and the banner line. If the run fails, report the tail of its log,
+result of each gh attestation verify, the banner line, and the decryption of hello.haes by both binaries. If the run fails, report the tail of its log,
 and do nothing else: delete no tag and no release.
 ```
 
@@ -127,10 +135,11 @@ for a in x86_64 arm64; do
   gh attestation verify "$d/happyaes-X.Y.Z-linux-$a" --repo avw1ein/happyaes --predicate-type https://cyclonedx.org/bom   # SBOM
 done
 chmod +x "$d"/happyaes-X.Y.Z-linux-* && "$d/happyaes-X.Y.Z-linux-x86_64" 2>&1 | head -n 1                  # HappyAES X.Y.Z
-"$d/happyaes-X.Y.Z-linux-x86_64" act=d in=hello.haes out="$d/hello.txt" key=sample.key && head -n 3 "$d/hello.txt"
+"$d/happyaes-X.Y.Z-linux-x86_64" act=dm in=hello.haes out="$d/hello.txt" key=sample.key && head -n 3 "$d/hello.txt"
+qemu-aarch64 -cpu max "$d/happyaes-X.Y.Z-linux-arm64" act=dm in=hello.haes out="$d/hello-arm64.txt" key=sample.key && cmp "$d/hello.txt" "$d/hello-arm64.txt"
 ```
 
-`file` says static-pie for both architectures, and each SBOM names its platform and the hash of its binary.
+`hello.haes` is in the e-mail style, hence `act=dm`; `qemu-aarch64 -cpu max` enforces BTI. `file` says static-pie for both architectures, and each SBOM names its platform and the hash of its binary.
 `gh attestation` needs gh 2.49 or newer. Clean up the temp directory.
 
 ## 7. When something goes wrong
