@@ -261,8 +261,9 @@ What the Windows shells hand over (`powershell_tests`, asserted only where the R
   right (asserted); PowerShell 7 is right by default (asserted).
 - `>` in 5.1 writes a key file as UTF-16 with a byte order mark; the program reads it (asserted, also for
   PowerShell 7, which writes UTF-8).
-- `cmd.exe` pipes in the code page of the console: with `chcp 65001` the phrase arrives as UTF-8, after
-  `chcp 437` it does not (both reported). `cmd` scripts need backslash paths (`/` starts an option).
+- `cmd.exe` pipes in the code page of the console: with `chcp 65001` the phrase arrives as UTF-8 and the file
+  opens with it; after `chcp 437` the program refuses the phrase with error 10, so there is no wrong key
+  (both reported). `cmd` scripts need backslash paths (`/` starts an option).
 - mintty without ConPTY presents standard input as a pipe: the phrase is echoed and not confirmed. Not
   testable on a runner.
 
@@ -412,7 +413,7 @@ binaries it publishes. Windows code has runner results only. What to look at:
 | `arm64` under QEMU | error 7 with too little memory, `secret_map`; the preloaded scan, `ct_valgrind` and `ct_timing` are left out |
 | `s390x` under QEMU | `secret_map`, the comparison of the two AES implementations (the build has the portable AES only); only `primitives` and `interop` run |
 | `mingw-x86_64` | nothing runs: the Windows code is compiled and linked, and its hardening is read |
-| Windows runners (MSVC, MinGW) | `secret_map` (Windows has no such mapping), the two FIFO cases (no FIFO in the file system), a signal while the output is written (the size of a file cannot be limited), the symbolic link cases where the account may not make one (no developer mode), and PowerShell or `cmd.exe` where one is not installed; the preloaded scan, `ct_valgrind` and `ct_branches` are left out |
+| Windows runners (MSVC, MinGW) | `secret_map` (Windows has no such mapping), a FIFO as output (no FIFO in the file system), a signal while the output is written (the size of a file cannot be limited); the symbolic link cases run (the runners allow them), and PowerShell and `cmd.exe` are there; on a machine without them those cases are skipped. The preloaded scan, `ct_valgrind` and `ct_branches` are left out |
 | Linux runners of `build.yml` and the release | those of `ci`, native (and of static for the static builds); the release runners have no Valgrind, so `ct_valgrind` is not built there |
 
 - **The `info:` lines of `primitives`.** Which AES code the program uses on this machine and what one pass
