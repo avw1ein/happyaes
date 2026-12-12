@@ -352,3 +352,18 @@ PhraseFault canonical_phrase(SecretBuf &s)
   s.swap(form);
   return r.too_short ? PHRASE_SHORT : PHRASE_OK;
 }
+
+size_t utf16_to_utf8(const uint16_t *w, size_t n, SecretBuf &out)
+{
+  if (n >= MAX_CELLS) throw std::bad_alloc();
+  CodePoints byte(checked_mul(n, 4));
+  uint32_t taken = 0;  // this unit is the second half of a pair
+  for (size_t i = 0; i < n; i++) {
+    const uint32_t u = w[i], after = i + 1 < n ? w[i + 1] : 0;
+    const uint32_t pair = mask(eq(u & 0xFC00, 0xD800) & eq(after & 0xFC00, 0xDC00)) & ~taken;
+    const uint32_t c = sel(pair, 0x10000 + ((u & 0x3FF) << 10) + (after & 0x3FF), u);
+    encode(c, ~taken, (uint32_t)i, &byte[4 * i]);
+    taken = pair;
+  }
+  return gather(byte, out);
+}

@@ -168,7 +168,11 @@ static int exit_code(F fn)
 #endif
 #endif
 
+#ifdef _WIN32
+const size_t STACK_LEFT_MAX = 80;
+#else
 const size_t STACK_LEFT_MAX = 16;
+#endif
 
 // Leaves a pattern in a large stack frame, and counts how much of it a frame of the same size
 // finds in uninitialised memory at the same place.
@@ -1328,6 +1332,33 @@ int main()
     if (!ok) { puts("FAIL: the sort of the normaliser"); fails++; }
   }
 
+  // A line of a Windows console becomes the same UTF-8 as with the plain conversion of the tests:
+  // pairs, halves of pairs in every place, and what has one, two and three bytes.
+  {
+    uint64_t state = 0x0123456789ABCDEFull;
+    long differ = 0;
+    for (int i = 0; i < 2000; i++) {
+      std::vector<uint16_t> w(i < 4 ? (size_t)i : test_random(state) % 40);
+      for (uint16_t &u : w) {
+        const uint64_t r = test_random(state);
+        switch (r % 6) {
+          case 0: u = (uint16_t)(0xD800 + (r >> 8) % 0x400); break;
+          case 1: u = (uint16_t)(0xDC00 + (r >> 8) % 0x400); break;
+          case 2: u = (uint16_t)(0x20 + (r >> 8) % 0x5F); break;
+          case 3: u = (uint16_t)(0x80 + (r >> 8) % 0x780); break;
+          default: u = (uint16_t)(r >> 8); break;
+        }
+      }
+      SecretBuf got, want;
+      const size_t len = utf16_to_utf8(w.data(), w.size(), got);
+      if (got.size() != 4 * w.size() || len > got.size()) { differ++; continue; }
+      got.resize(len);
+      reference::utf16_to_utf8(w.data(), w.size(), want);
+      differ += got != want;
+    }
+    if (differ) { printf("FAIL: UTF-16 to UTF-8: %ld lines differ from the reference\n", differ); fails++; }
+  }
+
   // A phrase holds at most 1000 code points, counted as the 20 are, and comes from a line of at most
   // 16000 bytes.
   {
@@ -1474,11 +1505,14 @@ int main()
     uint64_t avail = available_memory();
     printf("info: available_memory() reports %llu MiB\n", (unsigned long long)(avail >> 20));
     if (avail == 0) { puts("FAIL: available_memory reports nothing"); fails++; }
+#ifdef _WIN32
+    if (avail == UINT64_MAX) { puts("FAIL: available_memory does not know"); fails++; }
+#endif
     if (avail != UINT64_MAX && avail > ((uint64_t)1 << 50)) { puts("FAIL: available_memory is beyond any machine"); fails++; }
   }
 
-  // harden_process, last because it changes the process for good (no dumps, no debugger of the same user):
-  // the OS is asked what is in force.
+  // harden_process, last because it changes the process for good (no dumps, no debugger of the same user, and on
+  // Windows no new code and no child process): the OS is asked what is in force.
   {
     harden_process();
     std::string detail;

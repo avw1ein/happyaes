@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Andy van Wezel
 #
-# Hardening flags (STRUCTURE.md section 12), for GCC and Clang on Linux x86-64 and arm64. Every flag
+# Hardening flags (STRUCTURE.md section 12): GCC and Clang on Linux x86-64 and arm64, MSVC on Windows
+# x86-64 and arm64, and MinGW-w64 for the compile check of the Windows code. Every GCC and Clang flag
 # is tried first and left out where the compiler does not know it. test/ has a check that the
 # result is in the binary (cmake/check_hardening.cmake).
 
@@ -27,10 +28,13 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
   endfunction()
 
   happyaes_add_flag(-fstack-protector-strong)
+endif()
+
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang" AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
   happyaes_add_flag(-fstack-clash-protection)
   if(HAPPYAES_TARGET_X86_64)
     happyaes_add_flag(-fcf-protection=full)  # IBT and shadow stack markers
-  else()
+  elseif(HAPPYAES_TARGET_ARM64)
     happyaes_add_flag(-mbranch-protection=standard)  # PAC and BTI
     # The linker writes the BTI marker only when every object of the link has it, and a CPU with BTI
     # then stops the program at an indirect branch into code without landing pads. -z force-bti would
@@ -77,4 +81,14 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
   check_pie_supported(LANGUAGES CXX)
   set(CMAKE_POSITION_INDEPENDENT_CODE ON)
   string(APPEND CMAKE_EXE_LINKER_FLAGS " -Wl,-z,relro -Wl,-z,now -Wl,-z,noexecstack")
+elseif(MINGW)
+  add_link_options(-Wl,--dynamicbase -Wl,--nxcompat -Wl,--high-entropy-va)
+elseif(MSVC)
+  # /GS is the default; /sdl turns on more checks of the compiler, /guard:cf control flow guard,
+  # /Qspectre the mitigation of Spectre variant 1 in the compiled code.
+  add_compile_options(/GS /sdl /guard:cf /Qspectre)
+  add_link_options(/DYNAMICBASE /HIGHENTROPYVA /NXCOMPAT /GUARD:CF /DEPENDENTLOADFLAG:0x800)
+  if(HAPPYAES_TARGET_X86_64)
+    add_link_options(/CETCOMPAT)
+  endif()
 endif()

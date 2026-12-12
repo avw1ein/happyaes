@@ -12,7 +12,8 @@
       "binaryDir": "${sourceDir}/build/${presetName}",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release"
-      }
+      },
+      "generator": "Ninja"
     },
     {
       "name": "ci",
@@ -29,13 +30,30 @@
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
         "HAPPYAES_WERROR": "ON"
-      }
+      },
+      "generator": "Ninja"
     },
     {
       "name": "arm64",
       "displayName": "Linux arm64, cross build on x86-64; the tests run under QEMU user mode",
       "inherits": "ci",
       "toolchainFile": "${sourceDir}/cmake/aarch64-linux-gnu.cmake"
+    },
+    {
+      "name": "s390x",
+      "displayName": "Linux s390x (big endian), cross build on x86-64 for a test only: unit tests and interop with build/ci, under QEMU user mode",
+      "inherits": "ci",
+      "toolchainFile": "${sourceDir}/cmake/s390x-linux-gnu.cmake",
+      "cacheVariables": {
+        "HAPPYAES_BIG_ENDIAN_TEST": "ON",
+        "HAPPYAES_INTEROP_PEER": "${sourceDir}/build/ci"
+      }
+    },
+    {
+      "name": "mingw-x86_64",
+      "displayName": "Windows x86-64 with MinGW-w64, cross build on Linux: compiles and links the Windows code; nothing runs",
+      "inherits": "ci",
+      "toolchainFile": "${sourceDir}/cmake/x86_64-w64-mingw32.cmake"
     }
   ],
   "buildPresets": [
@@ -54,6 +72,14 @@
     {
       "name": "arm64",
       "configurePreset": "arm64"
+    },
+    {
+      "name": "s390x",
+      "configurePreset": "s390x"
+    },
+    {
+      "name": "mingw-x86_64",
+      "configurePreset": "mingw-x86_64"
     }
   ],
   "testPresets": [
@@ -90,6 +116,17 @@
       },
       "environment": {
         "QEMU_LD_PREFIX": "/usr/aarch64-linux-gnu"
+      }
+    },
+    {
+      "name": "s390x",
+      "configurePreset": "s390x",
+      "output": {
+        "outputOnFailure": true,
+        "verbosity": "verbose"
+      },
+      "environment": {
+        "QEMU_LD_PREFIX": "/usr/s390x-linux-gnu"
       }
     }
   ]

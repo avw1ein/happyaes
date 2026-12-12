@@ -50,3 +50,9 @@ void normalize(CodePoints &cp, bool drop_ignorable);
 // The sort of steps 4 and 5: which elements are compared depends on n alone.
 void ct_sort(uint64_t *v, size_t n);
 void ct_sort(uint32_t *v, size_t n);
+
+// The UTF-8 of the n UTF-16 code units at w, as a Windows console delivers a line; an unpaired
+// surrogate becomes the three bytes of its number, which canonical_phrase refuses. In constant time
+// as canonical_phrase is: out gets 4 n bytes, and the return value says how many of them are the
+// text, which is the length of the line and what the caller cuts out to.
+size_t utf16_to_utf8(const uint16_t *w, size_t n, SecretBuf &out);

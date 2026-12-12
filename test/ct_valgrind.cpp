@@ -294,8 +294,22 @@ int main(int argc, char **argv)
     }
   }
 
+  // A line of a Windows console, UTF-16 with pairs and halves of pairs, becomes UTF-8.
+  {
+    uint16_t line[] = { 'p', 'h', 'r', 0xE9, 0x3A9, 0x65E5, 0xD834, 0xDD1E, 0xD800, 'x', 0xDC00, 0xDC00, 0xD834, 0xD834, 0xDD1E, 0x7FF, 0x800, 0xFFFF, 0xDBFF, 0xDFFF, 0xD800 };
+    const size_t n = sizeof line / sizeof line[0];
+    SecretBuf want, got;
+    const size_t want_len = utf16_to_utf8(line, n, want);
+    secret(line, sizeof line);
+    size_t len = utf16_to_utf8(line, n, got);
+    declassify(&len, sizeof len);
+    declassify(got.data(), got.size());
+    declassify(line, sizeof line);
+    expect(len == want_len && len == 46 && memcmp(got.data(), want.data(), len) == 0, "UTF-16 to UTF-8 of a secret line");
+  }
+
   if (fails) return 1;
   puts("ok: no branch or address depends on a secret in AES-256, SHA-256, HMAC, BLAKE2b, ct_equal, the hex decoder, key derivation (key file, and a phrase through Argon2i), the cipher and seal; "
-       "nor on the phrase in its canonical form");
+       "nor on the phrase in its canonical form and in the UTF-8 of a console line");
   return 0;
 }

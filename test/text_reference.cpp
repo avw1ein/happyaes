@@ -206,4 +206,18 @@ PhraseFault canonical_phrase(SecretBuf &s)
   return count < 20 ? PHRASE_SHORT : PHRASE_OK;
 }
 
+void utf16_to_utf8(const uint16_t *w, size_t n, SecretBuf &s)
+{
+  CodePoints cp;
+  for (size_t i = 0; i < n; i++) {
+    uint32_t c = w[i];
+    if (c >= 0xD800 && c < 0xDC00 && i + 1 < n && w[i + 1] >= 0xDC00 && w[i + 1] < 0xE000) {
+      c = 0x10000 + ((c - 0xD800) << 10) + (w[i + 1] - 0xDC00);
+      i++;
+    }
+    cp.push_back(c);
+  }
+  utf8_encode(cp, s);
+}
+
 }  // namespace reference

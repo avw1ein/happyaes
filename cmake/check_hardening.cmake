@@ -5,12 +5,13 @@
 # cmake/harden.cmake says, not just that the flags were passed.
 #   ELF (Linux): position independent, non-executable stack, read-only relocations, bound at load,
 #                stack protector, and IBT and shadow stack (x86-64) or BTI and PAC code (arm64).
+#   PE (Windows): ASLR, high-entropy ASLR, DEP, and with MSVC control flow guard.
 #
 #   With -DSTATIC=ON the ELF must be a static PIE: no interpreter and no library it needs.
 #   On arm64 -DBTI=ON|OFF says whether the toolchain gives the BTI marker (HAPPYAES_BTI of
 #   cmake/harden.cmake); the program must carry it exactly then.
 #
-#   cmake -DBINARY=<file> [-DSTATIC=ON|OFF] [-DBTI=ON|OFF] [-DREADELF=<readelf>] [-DOBJDUMP=<objdump of the target>] -P check_hardening.cmake
+#   cmake -DBINARY=<file> [-DCOMPILER_ID=<id>] [-DSTATIC=ON|OFF] [-DBTI=ON|OFF] [-DREADELF=<readelf>] [-DOBJDUMP=<objdump of the target>] -P check_hardening.cmake
 
 function(fail what)
   message(FATAL_ERROR "${BINARY}: ${what}")
@@ -87,6 +88,35 @@ if(magic STREQUAL "7f454c46")
   endif()
   message(STATUS "hardening: ELF ok")
 
+elseif(magic MATCHES "^4d5a")
+  # PE: e_lfanew at 0x3C, then "PE\0\0", the 20-byte file header and the optional header, whose
+  # DllCharacteristics (16 bits) sit at offset 70 of a PE32+ image.
+  function(byte_at offset out)
+    math(EXPR at "${offset} * 2")
+    string(SUBSTRING "${head}" ${at} 2 b)
+    math(EXPR v "0x${b}")
+    set(${out} ${v} PARENT_SCOPE)
+  endfunction()
+  byte_at(60 b0)
+  byte_at(61 b1)
+  math(EXPR pe "${b0} + ${b1} * 256")
+  math(EXPR chars_at "${pe} + 24 + 70")
+  byte_at(${chars_at} lo)
+  math(EXPR hi_at "${chars_at} + 1")
+  byte_at(${hi_at} hi)
+  math(EXPR chars "${lo} + ${hi} * 256")
+  set(flags "0x20;high-entropy ASLR;0x40;ASLR (dynamic base);0x100;DEP (NX compatible)")
+  if(COMPILER_ID STREQUAL "MSVC")
+    list(APPEND flags "0x4000;control flow guard")
+  endif()
+  while(flags)
+    list(POP_FRONT flags bit what)
+    math(EXPR set "${chars} & ${bit}")
+    if(set EQUAL 0)
+      fail("the image has no ${what}")
+    endif()
+  endwhile()
+  message(STATUS "hardening: PE ok (DllCharacteristics ${chars})")
 else()
-  fail("not an ELF file")
+  fail("neither an ELF nor a PE file")
 endif()

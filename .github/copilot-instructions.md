@@ -21,22 +21,31 @@ argue with what an earlier text said.
 
 The same rule for maintainers is in STRUCTURE.md, section 10. Keep the two in step.
 
-## Checks run locally; releases run on Linux runners
+## Checks run locally first; workflows on Linux and Windows runners
 
 The repository is public; only its owner, avw1ein, can push, open issues or pull requests, or comment. It
-has one workflow, `.github/workflows/release.yml`, which builds, tests, attests and publishes a release on
-Linux runners only (`ubuntu-22.04` for x86-64, `ubuntu-22.04-arm` for arm64) when a tag `vX.Y.Z` is pushed,
-and makes a dry run when started by hand. No other workflow is to be added, and no Windows or macOS runner.
-Every check runs on the local machine:
+has four workflows, on Linux and Windows runners of both architectures (`ubuntu-24.04`, `ubuntu-24.04-arm`,
+`windows-2025-vs2026`, `windows-11-arm`; the release builds on `ubuntu-22.04` and `ubuntu-22.04-arm`):
 
-- x86-64: `cmake --preset ci && cmake --build --preset ci && ctest --preset ci`
-- arm64, cross-built and run under QEMU user mode: `cmake --preset arm64 && cmake --build --preset arm64 && ctest --preset arm64`
-- The rest of the local check list (clang++, the portable AES, static builds, sanitizers, the constant-time
-  label at -O0/-O2/-O3, the Unicode check, the timing test, interop between the builds) is in TESTING.md,
-  section 1.
+- `build.yml`, on every push and pull request and by hand: the builds and tests of Linux and Windows,
+  and the interop between them.
+- `constant-time.yml` and `unicode.yml`, on a push or pull request that changes the files they check, and
+  by hand.
+- `release.yml`, on a tag `vX.Y.Z`: builds, tests, attests and publishes the Linux and Windows binaries;
+  started by hand it is a dry run.
 
-A push of a branch or of `main` starts nothing; a tag starts the release. Push, tag or start a run only when
-the owner asks for it, and then not yourself:
+No macOS runner and no macOS target: GitHub's macOS runners are too slow and too scarce. Every check runs
+on the local machine first, as parallel as the machine allows:
+
+- `tools/check_local.sh`: every build of the local check list at once (TESTING.md, section 1); `--only`
+  runs some of them.
+- One build by hand: `cmake --preset ci && cmake --build --preset ci && ctest --preset ci`, and the same with
+  the presets `arm64` (under QEMU) and `s390x` (big endian under QEMU, after `ci`); the preset
+  `mingw-x86_64` compiles and links the Windows code (configure and build only). Windows code runs only on
+  the Windows runners.
+
+A push of a branch or of `main` starts `build.yml` (and the other two when their files change); a tag starts
+the release. Push, tag or start a run only when the owner asks for it, and then not yourself:
 
 - All of that is the work of the runner monitor, a subagent on a small model: the `task` tool with
   `agent_type: general-purpose`, `model: claude-haiku-4.5` and `mode: background`. This instruction is the

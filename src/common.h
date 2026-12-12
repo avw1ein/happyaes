@@ -12,12 +12,20 @@
 #include "version.h"
 
 static_assert(sizeof(void *) == 8, "HappyAES is for 64-bit targets only");
-#if !(defined(__x86_64__) || defined(__aarch64__)) || !defined(__linux__)
-#error "HappyAES is for Linux on x86-64 and arm64 only"
+#if defined(HAPPYAES_BIG_ENDIAN_TEST)
+#if !defined(__s390x__) || !defined(__linux__)
+#error "HAPPYAES_BIG_ENDIAN_TEST is for the s390x test build only (CMakePresets.json, preset s390x)"
+#endif
+#elif !(defined(__x86_64__) || defined(_M_X64) || defined(__aarch64__) || defined(_M_ARM64)) || !(defined(__linux__) || defined(_WIN32))
+#error "HappyAES is for Linux and Windows on x86-64 and arm64 only"
 #endif
 
 // For the functions whose stack frame must stay apart from their caller's (see main.cpp).
+#if defined(_MSC_VER)
+#define HAPPYAES_NOINLINE __declspec(noinline)
+#else
 #define HAPPYAES_NOINLINE __attribute__((noinline))
+#endif
 
 // Backing store of the allocators below, implemented by the platform layer (platform.h). Both
 // wipe the whole block before it is released, so a vector that grows, shrinks or is destroyed

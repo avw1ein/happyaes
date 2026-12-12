@@ -1,17 +1,24 @@
 ---
 name: runner-driven-development
-description: Push to GitHub and start, watch and read runs of the HappyAES release workflow on its Linux runners (ubuntu-22.04 for x86-64, ubuntu-22.04-arm for arm64). Use before any git push, any tag, any run of .github/workflows/release.yml (a dry run or a release), when editing that workflow, or when a release run fails. Gives the split between the model that writes the code and the runner monitor (a subagent on a small model such as Claude Haiku that alone pushes, starts and watches runs and reports the result), the cost rules, the brief, the rules and commands of the monitor, and which documents to update.
+description: Push to GitHub and start, watch and read runs of the HappyAES workflows (build, constant-time, unicode, release) on their Linux and Windows runners (x86-64 and arm64). Use before any git push, any tag, any run of a workflow in .github/workflows (a push that starts build.yml, a release dry run or a release), when editing a workflow, when Windows code has to be verified, or when a run fails. Gives the split between the model that writes the code and the runner monitor (a subagent on a small model such as Claude Haiku that alone pushes, starts and watches runs and reports the result), the cost rules, the brief, the rules and commands of the monitor, and which documents to update.
 ---
 
-# Working with the release runners
+# Working with the runners
 
-HappyAES has one workflow, [release.yml](../../workflows/release.yml), and it runs on Linux runners only:
-`ubuntu-22.04` builds and tests the x86-64 binary and `ubuntu-22.04-arm` the arm64 one, each natively.
-A pushed tag `vX.Y.Z` runs it and publishes the release; started by hand it is a dry run that builds, tests
-and makes the SBOMs and publishes nothing. A push of a branch or of `main` starts nothing. Every other check
-runs on the local machine: [TESTING.md](../../../TESTING.md) section 1 has the list, and it passes before
-anything goes to a runner. The release itself is the make-release skill
-([../make-release/SKILL.md](../make-release/SKILL.md)).
+HappyAES has four workflows, on Linux and Windows runners of both architectures, with pinned labels:
+
+| Workflow | Starts on | Jobs | Runners |
+|---|---|---|---|
+| [build.yml](../../workflows/build.yml) | every push and pull request; by hand | 15: Linux gcc and clang, arm64, static (2), portable AES, sanitizers, Windows MSVC (x86-64, arm64), MinGW, interop (5 runners, 5 x 5 builds) | `ubuntu-24.04`, `ubuntu-24.04-arm`, `windows-2025-vs2026`, `windows-11-arm` |
+| [constant-time.yml](../../workflows/constant-time.yml) | a push or pull request that changes the code it checks; by hand | 16: Valgrind (2 architectures x 2 compilers x 3 levels), timing (4) | the same four |
+| [unicode.yml](../../workflows/unicode.yml) | a push or pull request that changes the text code or its tables; by hand | 1 | `ubuntu-24.04` |
+| [release.yml](../../workflows/release.yml) | a tag `vX.Y.Z` (the release); by hand (a dry run that publishes nothing) | build (4), interop (4), attest (4), publish | `ubuntu-22.04`, `ubuntu-22.04-arm`, `windows-2025-vs2026`, `windows-11-arm` |
+
+There is no macOS runner: GitHub's macOS runners are too slow and too scarce. Windows code runs only on the
+Windows runners; on the local machine the preset `mingw-x86_64` compiles and links it, and that is all. Every
+other check runs on the local machine first: [TESTING.md](../../../TESTING.md) section 1 has the list,
+`tools/check_local.sh` runs it in parallel, and it passes before anything goes to a runner. The release
+itself is the make-release skill ([../make-release/SKILL.md](../make-release/SKILL.md)).
 
 ## Who does what
 
@@ -35,24 +42,32 @@ the same rule. Keep the two in step.
 
 ## Cost rules
 
-- A push or a run happens only when the owner has asked for it: a push of `main`, a dry run of the release
-  workflow, or a release.
-- One push for one batch. The local check list passes first, and code, tests and documents go in the same
-  push. A second push is for a failure the report shows, not for a tidy-up.
+- A push or a run happens only when the owner has asked for it: a push of a branch or of `main` (which
+  starts `build.yml`, and `constant-time.yml` and `unicode.yml` when it changes their files), a dry run of
+  the release workflow, or a release.
+- One push for one batch. Every push costs the 15 jobs of `build.yml`, six of them on Windows, and up to
+  16 more of `constant-time.yml`: the local check list (`tools/check_local.sh`) passes first, and code, tests
+  and documents go in the same push. A second push is for a failure the report shows, not for a tidy-up.
+- Windows code that cannot be run locally goes up in a branch `port/<topic>` first, one change of the
+  platform layer at a time, compiled with the preset `mingw-x86_64` before the push.
 - One run for one commit. A dry run is started once; a run that a tag starts can appear minutes after the
   push, and a run started by hand in that time is a second run of the same jobs.
 - A whole run is repeated only for a result that depends on the CPU or on timing (the residue scan, the
-  AES instructions of the runner's CPU).
+  AES instructions of the runner's CPU, the timing test).
 - Every hand-off has a time budget, and the monitor stops at it and reports what it has.
 
 ## The loop
 
-1. **Check locally** what TESTING.md section 1 lists, from a clean tree, and the interop of section 6.
+1. **Check locally** what TESTING.md section 1 lists, from a clean tree: `tools/check_local.sh`, which also
+   runs the interop of section 6 and compiles the Windows code.
 2. **Commit locally and hand the commit to the runner monitor** (next section). The brief names the
    branch, the commit, what to do and the lines of the logs that matter. Then stop waiting.
 3. **Read the report once and fix forward** with one commit for what it shows. A test that passes on the
-   local machine and fails on a runner is read in the log of the runner (`ok:`, `info:`, `skipped:`);
-   the runner has no Valgrind, so `ct_valgrind` is not built there (TESTING.md section 7).
+   local machine and fails on a runner is read in the log of the runner (`ok:`, `info:`, `skipped:`).
+   Which run to read: a test of Linux or Windows in `build.yml`; files that do not open on another system in
+   its job `interop` (or that of `release.yml` for the release binaries); a branch or address that depends
+   on a secret, or a timing, in `constant-time.yml`; the Unicode tables in `unicode.yml`. The release
+   runners have no Valgrind, so `ct_valgrind` is not built there (TESTING.md section 7).
 4. **Document** (section below) in the same commit as the change.
 5. Commits carry `Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>`.
 
@@ -66,9 +81,9 @@ to the subagent together with the rules and the commands below it:
 ```text
 You are the runner monitor for the repository avw1ein/happyaes, in <path of the working tree>.
 Branch: <branch>. Commit: <full hash>, committed locally.
-Do: <push main | push main and start the release dry run | watch the run that exists
+Do: <push <branch> | push main | push main and start the release dry run | watch the run that exists
      | what the make-release skill gives for a release>.
-Expect these workflows for the commit: <none (a push only) | release (dry run) | release>.
+Expect these workflows for the commit: <build | build, constant-time, unicode | release (dry run) | release>.
 Attempts of the whole run: <1 | 2>.
 In the logs, report every line that matches: FAIL|error|skipped:|info:<|more patterns>.
 Time budget: <60> minutes from now. Follow the rules of the monitor. Change no file and make no commit.
@@ -76,15 +91,17 @@ Time budget: <60> minutes from now. Follow the rules of the monitor. Change no f
 
 ### The rules of the monitor
 
-1. Change no file, make no commit, create no tag, and push only what the brief names. `release.yml` is
-   started by hand only as the dry run that the brief asks for (`gh workflow run release.yml --ref <branch>`).
+1. Change no file, make no commit, create no tag, and push only what the brief names. A workflow is
+   started by hand only when the brief asks for it (`gh workflow run release.yml --ref <branch>` for the
+   dry run); the runs that a push starts are not started again by hand.
    A tag is pushed only in a release, when the brief names the tag and says that the owner has given
    the go-ahead (the make-release skill, section 5).
-2. After a dry run is started or a tag is pushed, look for its run once a minute for at most ten minutes.
-   If a second run of the workflow for the commit appears, cancel the later one. One run for one commit.
+2. After a push, a dry run or a tag, look for the runs of the expected workflows once a minute for at
+   most ten minutes. If a second run of one workflow for the commit appears, cancel the later one. One run
+   of a workflow for one commit. Watch every expected run to its end, one after the other.
 3. Wait with the loop below: one shell call of at most nine minutes that prints only what changed. Make
    no other call while it runs.
-4. **Runners that do not come.** The arm64 runners can be short, and GitHub cancels a job that no runner
+4. **Runners that do not come.** The arm64 runners (`ubuntu-*-arm`, `windows-11-arm`) can be short, and GitHub cancels a job that no runner
    took after fifteen to seventeen minutes ("The job was not acquired by Runner of type hosted even after
    multiple attempts"). Together the two cases restart one run at most twice:
    - **The run waits.** When the loop reports `IDLE` (the run has had no job in progress for ten
@@ -106,11 +123,11 @@ Time budget: <60> minutes from now. Follow the rules of the monitor. Change no f
 ### The commands of the monitor
 
 ```sh
-git push origin main
+git push origin main                                   # or: git push origin <branch>
 gh workflow run release.yml --ref main                 # the dry run, only when the brief asks for it
 sha=$(git rev-parse HEAD)
-gh run list --workflow release.yml --limit 12 --json databaseId,headSha,event,status \
-  --jq ".[] | select(.headSha == \"$sha\") | \"\(.databaseId) \(.event) \(.status)\""
+gh run list --commit "$sha" --limit 20 --json databaseId,workflowName,event,status \
+  --jq '.[] | "\(.databaseId) \(.workflowName) \(.event) \(.status)"'""
 
 # The waiting loop. One call lasts at most nine minutes and prints the state when it changes. idle counts
 # the minutes without a job in progress; start the next call with the value that the last one printed.
@@ -148,20 +165,25 @@ gh run view <id> --log-failed | tail -n 60
 gh run download <id> --dir <directory outside the working tree>               # the artifacts of a dry run
 ```
 
-## Changes to the workflow
+## Changes to the workflows
 
 - Actions are pinned to commit hashes, with the version in a comment.
-- Linux runners only, and the labels are pinned: `ubuntu-22.04` and `ubuntu-22.04-arm` for the builds (the
-  static binaries carry the glibc of Ubuntu 22.04), `ubuntu-latest` for the jobs that build nothing. Never
-  a Windows or macOS runner.
-- The builds are those of the local check list: the preset `ci` with `-DHAPPYAES_STATIC=ON`, the whole
-  `ctest`, and the target `sbom`. A step that the local machine cannot run is not added.
-- A change to the workflow is tried with its dry run before the next tag.
+- The labels are pinned, never `*-latest` for a build: `ubuntu-22.04` and `ubuntu-22.04-arm` for the Linux
+  release builds (the static binaries carry the glibc of Ubuntu 22.04), `ubuntu-24.04` and
+  `ubuntu-24.04-arm` for `build.yml`, `constant-time.yml` and `unicode.yml`, `windows-2025-vs2026` and
+  `windows-11-arm` for Windows, `ubuntu-latest` for the jobs of `release.yml` that build nothing. Never a
+  macOS runner.
+- The Linux builds are those of the local check list (the presets, Ninja, `ctest --parallel`); the Windows
+  builds are MSVC (`cmake -S . -B build -DHAPPYAES_WERROR=ON`, `--config Release`) and, in `build.yml`, MinGW
+  in MSYS2 UCRT64. No other workflow is added without the owner.
+- A change to `release.yml` is tried with its dry run before the next tag; a change to the others with the
+  run that their next push starts.
 
 ## Documents to update with a change
 
 - The make-release skill and STRUCTURE.md section 10 ("Making a release"), which say what the workflow does.
 - README.md section 1 and SECURITY.md ("Verifying a download") when the files of a release or their
   attestations change.
-- TESTING.md sections 1 and 7 when what runs on the runners or what they skip changes.
+- TESTING.md sections 1 and 7 when what runs on the runners or what they skip changes, and the table at the
+  head of this skill.
 - CHANGELOG.md: under `[Unreleased]`, when a release carries other files.

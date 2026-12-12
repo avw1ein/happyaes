@@ -1,4 +1,4 @@
-# HappyAES 1.0.1
+# HappyAES 1.1.0
 
 Copyright (C) by Andy van Wezel, 2026.
 Released under the MIT License (see [LICENSE](LICENSE)).
@@ -30,7 +30,7 @@ The security reasoning is in [ANALYSIS.md](ANALYSIS.md): the costs of the attack
 
 HappyAES gives you a way to protect your data, whether you keep it at home or send it throughout the world. The program provides two sorts of output, High-ASCII and Low-ASCII. You can use the first for security at home. The second one is aimed at e-mail.
 
-It runs on Linux, on x86-64 and arm64, and a file made on one of them opens on the other, with a key file or with a phrase typed in any language: the same phrase gives the same keys on every system. Section 1 shows how to build it.
+It runs on Linux and on Windows, each on x86-64 and arm64, and a file made on one of them opens on every other, with a key file or with a phrase typed in any language: the same phrase gives the same keys on every system. There is no macOS build. Section 1 shows how to get it or build it.
 
 The program reads and writes one file format, format 1.0.0. It is built on AES-256, the Advanced Encryption Standard with a 256-bit key: one AES-256 layer on a 128-bit block, chained (CBC), with a secret 128-bit tweak for every block, under a 256-bit key, and authenticated with HMAC-SHA-256. See section 2 for the reasoning behind these choices.
 
@@ -46,7 +46,7 @@ Features:
 - Key phrase (Argon2i, or Argon2id on request, 2 GiB of memory, salted) or key file.
 - One phrase gives the same keys on every system, however it is typed (Unicode NFKC).
 - Constant-time AES-256: no key- or data-dependent memory access or branch during encryption. The same holds for the phrase on its way to the key derivation.
-- Linux on x86-64 and arm64, one file format: files made on one open on the other.
+- Linux and Windows on x86-64 and arm64, one file format: files made on one open on every other.
 - Self-contained: AES-256, SHA-256, HMAC, BLAKE2b, Argon2i, Argon2id and CRC-32 are implemented from their standards, with no external cryptographic library.
 - Easy to use.
 - Expensive to guess: every guess at a phrase costs 2 GiB of memory and about 7.6 seconds, or about 1.8 seconds for a file made with Argon2id. Encryption runs at about 49 MB/s (section 2.5).
@@ -55,11 +55,11 @@ Features:
 
 ## 1. Quick start
 
-HappyAES has no dependencies. It needs only a C++11 compiler and CMake; it uses nothing beyond the C++ standard library and the system headers. It is for 64-bit Linux on x86-64 and arm64.
+HappyAES has no dependencies. It needs only a C++11 compiler and CMake; it uses nothing beyond the C++ standard library and the system headers. It is for 64-bit Linux and Windows on x86-64 and arm64.
 
 ### Get the program
 
-**Download.** The [releases](https://github.com/avw1ein/happyaes/releases) carry a binary for each system, `happyaes-X.Y.Z-linux-x86_64` and `happyaes-X.Y.Z-linux-arm64`, with `SHA256SUMS`, an SBOM and two attestations for each. The binaries are static: they run on any 64-bit Linux, whatever its C library. They are not signed with a key of their own; [SECURITY.md](SECURITY.md) says how to check a download. Make it executable (`chmod +x`) and copy it to a directory in your `PATH` as `happyaes`. Or build it yourself.
+**Download.** The [releases](https://github.com/avw1ein/happyaes/releases) carry a binary for each system, `happyaes-X.Y.Z-linux-x86_64`, `happyaes-X.Y.Z-linux-arm64`, `happyaes-X.Y.Z-windows-x86_64.exe` and `happyaes-X.Y.Z-windows-arm64.exe`, with `SHA256SUMS`, an SBOM and two attestations for each. The Linux binaries are static: they run on any 64-bit Linux, whatever its C library; make one executable (`chmod +x`) and copy it to a directory in your `PATH` as `happyaes`. The Windows binaries run on Windows 10 and 11 and carry their C++ runtime, so they need nothing else; copy one to a folder in your `PATH` as `happyaes.exe` and run it from PowerShell, Windows Terminal or `cmd.exe`. No binary is signed with a key of its own, and the Windows binaries carry no Authenticode signature, so SmartScreen may warn about a downloaded copy; [SECURITY.md](SECURITY.md) says how to check a download. Or build it yourself.
 
 **Build.** The repository is public: clone it (`git clone https://github.com/avw1ein/happyaes.git`) and build the program from source. The steps are three: configure, build, test (the tests need 2 GiB of free memory).
 
@@ -85,13 +85,25 @@ ctest --preset arm64
 
 The program is `build/arm64/happyaes`. The test preset sets `QEMU_LD_PREFIX=/usr/aarch64-linux-gnu`; to run the cross-built program yourself under QEMU, set it too.
 
+*Windows*
+
+On Windows the build needs Visual Studio (2022 or later, with the C++ workload) or its Build Tools, and CMake; run the commands in a Developer PowerShell or Developer Command Prompt (`ctest` needs 2 GiB of free memory as well):
+
+```powershell
+cmake -S . -B build -DHAPPYAES_WERROR=ON
+cmake --build build --config Release
+ctest --test-dir build -C Release --output-on-failure
+```
+
+The program is `build\Release\happyaes.exe`, with the C++ runtime linked in. MinGW-w64 GCC builds it too (MSYS2 UCRT64: `cmake -S . -B build -G Ninja`). On Linux, the preset `mingw-x86_64` compiles and links the Windows program with MinGW-w64 (`g++-mingw-w64-x86-64`) without running it.
+
 *AES instructions*
 
 The build holds two implementations of AES-256: bitsliced code for every CPU, and code for the AES instructions of the CPU (AES-NI on x86-64, the ARMv8 Cryptography Extensions on arm64). The program decides when it runs: it uses the instructions when the CPU has them and the bitsliced code otherwise. The files are the same either way. Add `-DHAPPYAES_HW_AES=OFF` to the configure command to build the bitsliced code only.
 
 **Verifying a build.** `cmake --build --preset ci --target sbom` writes `build/ci/happyaes.cdx.json`, a CycloneDX SBOM of the program with its SHA-256; [SECURITY.md](SECURITY.md) says more, and how to verify a download.
 
-**Systems and tests.** The tests run locally: the unit tests, the end-to-end tests with the real program (a phrase typed into a terminal included), a search of the exited process's memory for secrets, and a check that files made by the x86-64 build and by the arm64 build open in both. The arm64 build is tested under QEMU user mode unless it is built on an arm64 machine. The release binaries are built and tested natively on GitHub's Linux runners for x86-64 and arm64. What depends on your setup (your terminal, your shell profile, a machine with less than 2 GiB free) is not covered. [TESTING.md](TESTING.md) says what is tested and what is not.
+**Systems and tests.** The tests run locally first: the unit tests, the end-to-end tests with the real program (a phrase typed into a terminal included), a search of the exited process's memory for secrets, and a check that files made by the x86-64 build, the arm64 build and a big-endian s390x build open in the others. The arm64 and s390x builds are tested under QEMU user mode unless they are built on such a machine, and the Windows code is compiled and linked. GitHub's Linux and Windows runners, x86-64 and arm64, then run the tests natively on every push, the Windows ones with a phrase typed into a console and piped by PowerShell and `cmd.exe`, and open the files of every build with every other; the release binaries are built and tested there. There is no macOS build: GitHub's macOS runners are too slow and too scarce. What depends on your setup (your terminal, your shell profile, a machine with less than 2 GiB free) is not covered. [TESTING.md](TESTING.md) says what is tested and what is not.
 
 ### First run
 
@@ -102,7 +114,7 @@ For a quick e-mail-style demonstration:
 cat hello.txt
 ```
 
-`hello.txt`, `hello.haes` and `sample.key` are ASCII files.
+`hello.txt`, `hello.haes` and `sample.key` are ASCII files. On Windows, in PowerShell, the program is `.\happyaes.exe` (and `Get-Content hello.txt` shows the text); the arguments are the same.
 
 For a quick demonstration in normal style, encrypt and decrypt a file:
 
@@ -360,9 +372,9 @@ There are two sorts of keys: a key file with four random keys, or a phrase from 
 key=sample.key
 ```
 
-Examine the file `sample.key` to see how to construct a key file. It's an ASCII file with four 64-bit keys in hexadecimal: four lines of 16 hexadecimal digits, 32 bytes in all, which make the 256-bit key K. Every bit counts. A key is the first word of its line; what follows it on the line is a comment. Empty lines and lines that start with `;` are skipped, spaces and tabs before a key are allowed, and what follows the fourth key is not read. The lines may end in LF, CR LF or CR, and the file may start with a byte order mark or be UTF-16 with one, as some editors write it. Anything else is error 5, and the message names the file, never its contents. The program reads the key file into memory that is locked in RAM where the system allows it and wiped after use (section 8).
+Examine the file `sample.key` to see how to construct a key file. It's an ASCII file with four 64-bit keys in hexadecimal: four lines of 16 hexadecimal digits, 32 bytes in all, which make the 256-bit key K. Every bit counts. A key is the first word of its line; what follows it on the line is a comment. Empty lines and lines that start with `;` are skipped, spaces and tabs before a key are allowed, and what follows the fourth key is not read. The lines may end in LF, CR LF or CR, and the file may start with a byte order mark or be UTF-16 with one, as some editors write it. A key file written by Windows PowerShell 5.1 with `>` is UTF-16 with a byte order mark, which the program reads; so is one from PowerShell 7 (UTF-8) or a Windows editor. Anything else is error 5, and the message names the file, never its contents. The program reads the key file into memory that is locked in RAM where the system allows it and wiped after use (section 8).
 
-Fill it with random values, for example from `/dev/urandom` or a password manager; four random keys give the cipher its full 256 bits.
+Fill it with random values, for example from `/dev/urandom` (Linux) or a password manager; four random keys give the cipher its full 256 bits.
 
 **NEVER use `sample.key` for real data.** It is published together with this program, so anyone can decrypt what you encrypt with it. It is meant for the demonstration in section 1 only.
 
@@ -393,7 +405,13 @@ Before the key is derived, the phrase is brought into one canonical form, so tha
 - Invisible characters are removed: zero width spaces and joiners, soft hyphens, direction marks, variation selectors, a byte order mark.
 - The phrase must hold at least 20 and at most 1000 characters, counted after all this, as characters and not as bytes. A phrase with fewer or with more is refused in the same way as one that is not valid UTF-8. So is a line of more than 16000 bytes, whatever it holds: that is 16 bytes for every character a phrase may have.
 
-What stays different: upper and lower case, and characters that only look alike, such as straight and curly quotes, a hyphen and a dash, or a Latin and a Cyrillic letter. When a phrase is piped in, the pipe must carry UTF-8; a UTF-8 terminal and shell do. A shell that converts the phrase to another character set before HappyAES sees it gives another phrase, and HappyAES cannot tell. A phrase of random printable ASCII characters avoids all of this.
+What stays different: upper and lower case, and characters that only look alike, such as straight and curly quotes, a hyphen and a dash, or a Latin and a Cyrillic letter. When a phrase is piped in, the pipe must carry UTF-8. A shell that converts the phrase to another character set before HappyAES sees it gives another phrase, and HappyAES cannot tell. A phrase of random printable ASCII characters avoids all of this. Per system:
+
+- **Linux:** a UTF-8 terminal and shell pipe UTF-8, which is what the program wants.
+- **Windows PowerShell 5.1** (`powershell.exe`) pipes ASCII to a program by default, so every other character becomes a `?` and the program derives the key of another phrase, with no error. Such a file does not open with the real phrase. Set `$OutputEncoding = New-Object System.Text.UTF8Encoding $false` first, or use PowerShell 7 (`pwsh`), which pipes UTF-8. Typing the phrase at the prompt avoids the problem, and so does a phrase of ASCII only.
+- **Windows `cmd.exe`** pipes in the code page of the console: run `chcp 65001` first. Under another code page the bytes are not valid UTF-8 and the program refuses the phrase with error 10, so there is no wrong key, only an error.
+- **Windows terminals:** the console is supported (the tests type through a pseudo-console, which Windows Terminal uses as well); the program reads the phrase from the console as UTF-16 and turns it into UTF-8. A terminal that presents standard input as a plain pipe (for example mintty without a pseudo-console) shows the phrase as it is typed and does not ask twice; the key is still right.
+- In a Windows console, Ctrl+Z at the start of a line ends the input, as Ctrl+D does in a Linux terminal; either gives error 10 when no phrase was typed.
 
 Characters assigned in Unicode after version 18.0.0 are not folded, and the folding stays as it is for the whole of format 1.0.0.
 
@@ -423,20 +441,21 @@ Against a quantum computer the effective strength of a phrase halves (Grover's a
 
 This kind of security is not trivial because, for example, original files won't be destroyed. If you work on a computer connected to a LAN or WAN, it's also possible for someone else to peek at your computer. HappyAES keeps your data in a single buffer that is encrypted or decrypted in place and wiped after writing, and erases keys and the phrase from memory when it is done with them, also when it stops with an error. It reads the phrase and the key file without stdio, so no library buffer keeps a copy. It asks the system to keep the keys, the text of the key file, the phrase and the working variables of the cipher in RAM, and the 2 GiB of the phrase derivation as well when the system allows it. Your data is not locked, because it can be as large as the file, and without enough locked memory the system can still swap any of this to disk; encrypted swap is the remedy, and hibernation (suspend to disk) writes all of RAM to disk whatever a program locked, so do not hibernate while you work with secrets, or encrypt the disk. AES-256 runs on the AES instructions of the CPU or, where the CPU has none, as bitsliced code, so its running time and memory access pattern do not depend on the key or the data; the Argon2id phrase derivation reads memory at data-dependent addresses after its first half pass, which Argon2i, the default, does not; see [ANALYSIS.md](ANALYSIS.md).
 
-All of the following is best effort: a failing call is ignored and the program carries on, and none of it is a boundary against root, who can read any process.
+All of the following is best effort: a failing call is ignored and the program carries on, and none of it is a boundary against root or an administrator, who can read any process.
 
-| | Linux |
-|---|---|
-| Core dumps | `RLIMIT_CORE` is 0; the process is marked non-dumpable; blocks of 64 KiB and more are excluded from dumps |
-| A debugger of the same user | refused (non-dumpable) |
-| The CPU | on arm64 the data-independent timing mode (DIT) is switched on where the CPU has it |
-| The 2 GiB table (phrase mode) | a `memfd_secret` mapping (Linux 5.14 and later) when `RLIMIT_MEMLOCK` is at least 2 GiB or the process has `CAP_IPC_LOCK`: never swapped, no hibernation while it exists, and out of the kernel's own view of memory, so that not even root can read it through `/proc/<pid>/mem` or `ptrace`; otherwise `mlock`, as far as the limit allows, and swappable when it does not |
-| Keys and phrase kept in RAM | `mlock`, as far as `RLIMIT_MEMLOCK` (`ulimit -l`) allows |
-| Files written | written to a temporary file next to the output (`.happyaes.tmp.XXXXXX`, mode 0600) that replaces it when complete: a failed write leaves an existing output unchanged, and an existing file's mode, owner and hard links are not kept; a run that a signal ends while it writes (Ctrl+C, a closed terminal, a limit on the size of a file or on CPU time) takes the temporary file with it; a symbolic link as output is refused (error 2); a device such as `/dev/null` or a FIFO as output is written to directly, and the FIFO must be yours or root's (error 2 otherwise); the input file or the key file as output, also through a link, is error 6 |
+| | Linux | Windows |
+|---|---|---|
+| Core and crash dumps | `RLIMIT_CORE` is 0; the process is marked non-dumpable; blocks of 64 KiB and more are excluded from dumps | the error dialog of a crash is switched off; the 2 GiB table, the locked pages and the stack window are registered with Windows Error Reporting as excluded from dumps (not verified: no call reads that back) |
+| A debugger of the same user | refused (non-dumpable) | refused: the access list of the process gives its owner only the right to query, wait for and end it, none to read or write its memory; an administrator, and any process that has the debug privilege enabled, still gets in |
+| Code from outside | - | the process allows no code generated at run time, no extension points (hooks, AppInit DLLs), no images from network shares and no child process |
+| The CPU | on arm64 the data-independent timing mode (DIT) is switched on where the CPU has it | the same, on arm64 |
+| The 2 GiB table (phrase mode) | a `memfd_secret` mapping (Linux 5.14 and later) when `RLIMIT_MEMLOCK` is at least 2 GiB or the process has `CAP_IPC_LOCK`: never swapped, no hibernation while it exists, and out of the kernel's own view of memory, so that not even root can read it through `/proc/<pid>/mem` or `ptrace`; otherwise `mlock`, as far as the limit allows, and swappable when it does not | `VirtualLock`, after raising the working set when needed; pageable when that fails |
+| Keys and phrase kept in RAM | `mlock`, as far as `RLIMIT_MEMLOCK` (`ulimit -l`) allows | `VirtualLock`, after raising the working set when needed |
+| Files written | written to a temporary file next to the output (`.happyaes.tmp.XXXXXX`, mode 0600) that replaces it when complete: a failed write leaves an existing output unchanged, and an existing file's mode, owner and hard links are not kept; a run that a signal ends while it writes (Ctrl+C, a closed terminal, a limit on the size of a file or on CPU time) takes the temporary file with it; a symbolic link as output is refused (error 2); a device such as `/dev/null` or a FIFO as output is written to directly, and the FIFO must be yours or root's (error 2 otherwise); the input file or the key file as output, also through a link, is error 6 | written to a temporary file next to the output and moved over it when complete; until then the temporary file is marked to be deleted with its last handle, so that a run that is ended while it writes (Ctrl+C, a closed console) leaves none (not verified: no test ends the program at that moment); a new file inherits the access list of its folder (deliberately: an encrypted file is made to be shared, and a list of the owner alone would also keep out the backup and virus scanners that run as the system); for files that only you may read, restrict the output folder once, for example `icacls <folder> /inheritance:r /grant:r "%USERNAME%:(OI)(CI)F"`, and every new file in it inherits that; a link as output is refused; the input file or the key file as output is error 6 |
 
 The word `requirelock` on the command line (in any position, at most once), or `HAPPYAES_REQUIRE_LOCK=1` in the environment, turns a table that could not be locked in RAM into an error; it concerns phrase mode only, which is where the 2 GiB table is, and either one is enough: the program stops with level 15 before it writes anything. Without it a table that cannot be locked is used anyway, and encrypted swap is the remedy. An ordinary user has an `ulimit -l` far below 2 GiB, so the setting is mostly for machines where the limit is raised on purpose (`ulimit -l unlimited` as root, `LimitMEMLOCK=infinity` in a service, `setcap cap_ipc_lock+ep` on the program).
 
-The program itself is built with the hardening of the compiler and the linker: stack protection, `_FORTIFY_SOURCE=3`, a position-independent executable with read-only relocations and a stack that cannot be executed, and control-flow protection (IBT and shadow stack on x86-64, PAC on arm64, and BTI where every part of the program has it, which the static release binary does not, since its C library has no BTI); the build checks the result. Nothing here protects against malware that runs as you.
+The program itself is built with the hardening of the compiler and the linker. On Linux: stack protection, `_FORTIFY_SOURCE=3`, a position-independent executable with read-only relocations and a stack that cannot be executed, and control-flow protection (IBT and shadow stack on x86-64, PAC on arm64, and BTI where every part of the program has it, which the static release binary does not, since its C library has no BTI). On Windows: stack protection (`/GS`, `/sdl`), the Spectre mitigation of the compiler, control flow guard, ASLR with high entropy, DEP, and CET shadow stack compatibility on x86-64. The build checks the result. The tests read the access list and the mitigation policies back from the running Windows process, and the limits on Linux. Security software may slow the 2 GiB derivation on Windows. Nothing here protects against malware that runs as you.
 
 ---
 
@@ -463,7 +482,7 @@ The program ends with one of sixteen levels: 0 when all went well, and 1 to 15 f
 | 14 | System random generator failed. |
 | 15 | The 2 GiB table could not be locked in RAM, and `requirelock` or `HAPPYAES_REQUIRE_LOCK=1` is given (section 8). |
 
-**Level 7** is decided before the memory is taken, from what is free and from the limits set on the process: the `MemAvailable` of the kernel and the `ulimit -v` and `-d` limits. The program never runs with less and never lets the system kill it for lack of memory.
+**Level 7** is decided before the memory is taken, from what is free and from the limits set on the process: on Linux the `MemAvailable` of the kernel, the cgroup limits and the `ulimit -v` and `-d` limits; on Windows the free physical memory, the free commit limit and the memory limit of a job object the process runs in. The program never runs with less and never lets the system kill it for lack of memory.
 
 ---
 

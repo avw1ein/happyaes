@@ -262,6 +262,14 @@ int main(int argc, char **argv)
       phrase_scan(line, 24, out, r);
       sink = r.len;
     }, 600 * scale);
+    // A line of a Windows console: 24 code units of ASCII, or 12 pairs.
+    uint16_t plain[24], pairs[24], units[24];
+    for (int i = 0; i < 24; i++) { plain[i] = (uint16_t)('a' + i); pairs[i] = (uint16_t)(i % 2 ? 0xDD1E : 0xD834); }
+    check("utf16_to_utf8, ASCII or pairs", [&](int cls) { memcpy(units, cls ? pairs : plain, sizeof units); }, [&] {
+      uint64_t acc = 0;
+      for (int i = 0; i < 20; i++) acc += utf16_to_utf8(units, 24, out);
+      sink = acc;
+    }, 2000 * scale);
   }
 
   // Unseal of a container whose tag is wrong in the first or in the last byte: the time to the

@@ -866,14 +866,88 @@ void terminal_tests(const std::string &nfc)
   need(get(T("t2.out")) == get(T("t.txt")), "the pair accepted after the retries is not the phrase");
   passed("a short phrase, a long phrase and a repetition that differs are asked again");
 
-  // The end of input: Ctrl+D.
+  // The end of input: Ctrl+D on a Unix terminal, Ctrl+Z on Windows.
+#ifdef _WIN32
+  const std::string eof = "\x1a" + enter;
+#else
   const std::string eof = "\x04";
+#endif
   t = run_on_terminal(exe, act("e", T("t.txt"), T("t3.bin"), "phrase"), { { "Enter key phrase", eof } });
   ran(t, 10, "the end of input at the prompt");
   need(!file_exists(T("t3.bin")), "an output file after the end of input");
   passed("the end of input at the phrase prompt is error 10");
 }
 
+
+#ifdef _WIN32
+// ---- PowerShell: what its pipe and its redirection hand to the program (README)
+
+// Runs a PowerShell script and returns what it exited with.
+RunResult powershell(const std::string &shell, const std::string &script)
+{
+  return run_program(shell, { "-NoProfile", "-NonInteractive", "-Command", script }, RunOptions());
+}
+
+void powershell_tests(const std::string &nfc)
+{
+  const std::string ps5 = find_program("powershell.exe"), ps7 = find_program("pwsh.exe");
+  if (ps5.empty() && ps7.empty()) {
+    skipped("PowerShell (not installed)");
+    return;
+  }
+  put(T("ps.txt"), "powershell test\n");
+  const std::string q = "'";
+  auto encrypt = [&](const std::string &shell, const std::string &prefix, const std::string &out) {
+    // The phrase is a literal of the script, which arrives as UTF-16; only the pipe to the program is in question.
+    const std::string script = prefix + q + nfc + q + " | & " + q + exe + q + " act=e in=" + q + T("ps.txt") + q + " out=" + q + out + q +
+                               " phrase argon2id; exit $LASTEXITCODE";
+    return powershell(shell, script);
+  };
+  auto decrypts = [&](const std::string &file) {
+    RunResult r = sd(act("d", file, T("ps.out"), "phrase"), with_stdin(nfc + "\n"));
+    return r.code == 0 && get(T("ps.out")) == get(T("ps.txt"));
+  };
+  // cmd.exe: echo writes in the code page of the console, which chcp 65001 turns into UTF-8 (the runners
+  // start with 65001, so 437 is set to see the other case). Reported, not required: this is what the
+  // README can say about it.
+  const std::string cmd = find_program("cmd.exe");
+  if (!cmd.empty()) printf("info: the code page of cmd.exe here: %s", run_program(cmd, { "/c", "chcp" }, RunOptions()).out.c_str());
+  for (int i = 0; i < 2 && !cmd.empty(); i++) {
+    const std::string out = T(i ? "cmd65001.bin" : "cmd.bin");
+    // cmd takes a / for the start of an option: the paths need backslashes.
+    auto bs = [](const std::string &path) { return replace_all(path, "/", "\\"); };
+    const std::string script = std::string(i ? "chcp 65001>nul & " : "chcp 437>nul & ") + "echo " + nfc + "| " + bs(exe) + " act=e in=" + bs(T("ps.txt")) + " out=" + bs(out) + " phrase argon2id";
+    RunResult r = run_program(cmd, { "/c", script }, RunOptions());
+    printf("info: cmd.exe%s piped the phrase: encryption exit code %d, a file that %s with the phrase as UTF-8\n", i ? " after chcp 65001" : " after chcp 437 (the default of many installations)", r.code,
+           r.code == 0 && decrypts(out) ? "decrypts" : "does not decrypt");
+  }
+  if (!ps5.empty()) {
+    // The default of Windows PowerShell 5.1 is ASCII for what it pipes to a program: every other character is a ?.
+    RunResult r = encrypt(ps5, "", T("ps5.bin"));
+    printf("info: Windows PowerShell 5.1 piped the phrase as ASCII: encryption exit code %d, a file that %s with the phrase as UTF-8\n", r.code,
+           r.code == 0 && decrypts(T("ps5.bin")) ? "decrypts" : "does not decrypt");
+    // The advice of the README.
+    r = encrypt(ps5, "$OutputEncoding = New-Object System.Text.UTF8Encoding $false; ", T("ps5u.bin"));
+    need(r.code == 0, "Windows PowerShell 5.1 with a UTF-8 $OutputEncoding: encryption failed: " + r.err + r.out);
+    need(decrypts(T("ps5u.bin")), "Windows PowerShell 5.1 with a UTF-8 $OutputEncoding does not give the keys of the UTF-8 phrase");
+    // > writes UTF-16 with a byte order mark; the key file must still be read.
+    const std::string redirect = "Get-Content -Raw " + q + R("sample.key") + q + " > " + q + T("ps5.key") + q;
+    powershell(ps5, redirect);
+    need(get(T("ps5.key")).compare(0, 2, B({ 0xFF, 0xFE })) == 0, "Windows PowerShell 5.1 did not write UTF-16 with >");
+    sd_ok(act("dm", R("hello.haes"), T("ps5.hello"), T("ps5.key")), "decryption with a key file written by Windows PowerShell 5.1");
+    need(get(T("ps5.hello")).compare(0, 6, "Hello,") == 0, "a key file written by Windows PowerShell 5.1 decrypts to something else");
+  }
+  if (!ps7.empty()) {
+    RunResult r = encrypt(ps7, "", T("ps7.bin"));
+    need(r.code == 0, "PowerShell 7: encryption failed: " + r.err + r.out);
+    need(decrypts(T("ps7.bin")), "PowerShell 7 does not pipe the phrase as UTF-8");
+    powershell(ps7, "Get-Content -Raw " + q + R("sample.key") + q + " > " + q + T("ps7.key") + q);
+    sd_ok(act("dm", R("hello.haes"), T("ps7.hello"), T("ps7.key")), "decryption with a key file written by PowerShell 7");
+    need(get(T("ps7.hello")).compare(0, 6, "Hello,") == 0, "a key file written by PowerShell 7 decrypts to something else");
+  }
+  passed("PowerShell: the pipe with a UTF-8 $OutputEncoding (and PowerShell 7 by default) gives the keys of the UTF-8 phrase; a key file written with > is read");
+}
+#endif
 
 // ---- memory residue (a preloaded library or the scan binary searches the exited process)
 
@@ -1189,18 +1263,24 @@ struct InteropCase {
   const char *name;
   bool armored;
   InteropKey key;
+  bool shell;  // made through PowerShell or cmd.exe: Windows only
 };
 // The phrase files are made with Argon2id, which takes a quarter of the time, but for the one named
 // here, which is made with what the program does when nothing is asked: Argon2i.
 const char *const interop_default_kdf = "binary-ascii-phrase";
 const InteropCase interop_cases[] = {
-  { "binary-keyfile", false, KEY_FILE },
-  { "armored-keyfile", true, KEY_FILE },
-  { "binary-ascii-phrase", false, ASCII_PHRASE },
-  { "armored-ascii-phrase", true, ASCII_PHRASE },
-  { "binary-nfc-phrase", false, NFC_PHRASE },
-  { "armored-nfc-phrase", true, NFC_PHRASE },
-  { "armored-other-phrase", true, NFC_PHRASE },  // made with the same text typed another way, read with the NFC form
+  { "binary-keyfile", false, KEY_FILE, false },
+  { "armored-keyfile", true, KEY_FILE, false },
+  { "binary-ascii-phrase", false, ASCII_PHRASE, false },
+  { "armored-ascii-phrase", true, ASCII_PHRASE, false },
+  { "binary-nfc-phrase", false, NFC_PHRASE, false },
+  { "armored-nfc-phrase", true, NFC_PHRASE, false },
+  { "armored-other-phrase", true, NFC_PHRASE, false },  // made with the same text typed another way, read with the NFC form
+  { "ps51-keyfile", false, KEY_FILE, true },              // the key file written by Windows PowerShell 5.1 with >: UTF-16
+  { "ps51-utf8-phrase", false, NFC_PHRASE, true },
+  { "ps7-keyfile", false, KEY_FILE, true },
+  { "ps7-phrase", false, NFC_PHRASE, true },
+  { "cmd-phrase", false, NFC_PHRASE, true },
 };
 const std::string interop_ascii_phrase = "The quick brown fox jumps over the lazy dog, again and again.";
 
@@ -1219,6 +1299,7 @@ void interop_make(const std::string &dir, const std::string &label)
   auto out_of = [&](const InteropCase &c) { return dir + "/" + label + "." + c.name + ".haes"; };
   auto made = [&](const InteropCase &c, long long ms) { printf("ok: %s %s (%lld ms)\n", label.c_str(), c.name, ms); };
   for (const InteropCase &c : interop_cases) {
+    if (c.shell) continue;
     const std::string phrase = c.key == ASCII_PHRASE ? interop_ascii_phrase : strcmp(c.name, "armored-other-phrase") == 0 ? other_phrase() : nfc_phrase();
     auto t0 = std::chrono::steady_clock::now();
     std::vector<std::string> args = act(c.armored ? "em" : "e", T("plain.bin"), out_of(c), c.key == KEY_FILE ? R("sample.key") : "phrase");
@@ -1226,11 +1307,59 @@ void interop_make(const std::string &dir, const std::string &label)
     sd_ok(args, label + " " + c.name, with_stdin(c.key == KEY_FILE ? std::string() : phrase + "\n"));
     made(c, milliseconds_since(t0));
   }
+#ifdef _WIN32
+  const std::string ps5 = find_program("powershell.exe"), ps7 = find_program("pwsh.exe"), cmd = find_program("cmd.exe");
+  const std::string q = "'";
+  auto shell_case = [&](const char *name, const std::string &shell, const std::string &script) {
+    for (const InteropCase &c : interop_cases) {
+      if (strcmp(c.name, name) != 0) continue;
+      auto t0 = std::chrono::steady_clock::now();
+      RunResult r = run_program(shell, { "-NoProfile", "-NonInteractive", "-Command", script }, RunOptions());
+      need(r.code == 0, label + " " + name + ": " + r.err + r.out);
+      need(file_exists(out_of(c)), label + " " + name + ": no file");
+      made(c, milliseconds_since(t0));
+    }
+  };
+  auto key_file_case = [&](const char *name, const std::string &shell, const std::string &key) {
+    run_program(shell, { "-NoProfile", "-NonInteractive", "-Command", "Get-Content -Raw " + q + R("sample.key") + q + " > " + q + key + q }, RunOptions());
+    for (const InteropCase &c : interop_cases) {
+      if (strcmp(c.name, name) != 0) continue;
+      auto t0 = std::chrono::steady_clock::now();
+      sd_ok(act("e", T("plain.bin"), out_of(c), key), label + " " + name);
+      made(c, milliseconds_since(t0));
+    }
+  };
+  auto piped = [&](const std::string &prefix, const std::string &out) {
+    return prefix + q + nfc_phrase() + q + " | & " + q + exe + q + " act=e in=" + q + T("plain.bin") + q + " out=" + q + out + q + " phrase argon2id; exit $LASTEXITCODE";
+  };
+  auto path_of = [&](const char *name) {
+    for (const InteropCase &c : interop_cases)
+      if (strcmp(c.name, name) == 0) return out_of(c);
+    return std::string();
+  };
+  if (!ps5.empty()) {
+    key_file_case("ps51-keyfile", ps5, T("ps5.key"));
+    shell_case("ps51-utf8-phrase", ps5, piped("$OutputEncoding = New-Object System.Text.UTF8Encoding $false; ", path_of("ps51-utf8-phrase")));
+  } else skipped(label + ": Windows PowerShell 5.1 is not installed");
+  if (!ps7.empty()) {
+    key_file_case("ps7-keyfile", ps7, T("ps7.key"));
+    shell_case("ps7-phrase", ps7, piped("", path_of("ps7-phrase")));
+  } else skipped(label + ": PowerShell 7 is not installed");
+  if (!cmd.empty()) {
+    auto bs = [](const std::string &path) { return replace_all(path, "/", "\\"); };
+    auto t0 = std::chrono::steady_clock::now();
+    const std::string script = "chcp 65001>nul & echo " + nfc_phrase() + "| " + bs(exe) + " act=e in=" + bs(T("plain.bin")) + " out=" + bs(path_of("cmd-phrase")) + " phrase argon2id";
+    RunResult r = run_program(cmd, { "/c", script }, RunOptions());
+    need(r.code == 0 && file_exists(path_of("cmd-phrase")), label + " cmd-phrase: " + r.err + r.out);
+    for (const InteropCase &c : interop_cases)
+      if (strcmp(c.name, "cmd-phrase") == 0) made(c, milliseconds_since(t0));
+  } else skipped(label + ": cmd.exe not found");
+#endif
   remove_tree(tmp);
 }
 
 // Opens every file in `dir` (named <label>.<case>.haes) and compares it with the text it was made from;
-// every label in `labels` must have all the cases.
+// every label in `labels` must have all the portable cases, and the Windows ones also those of the shells.
 void interop_check(const std::string &dir, const std::string &labels)
 {
   tmp = make_temp_dir();
@@ -1280,6 +1409,7 @@ void interop_check(const std::string &dir, const std::string &labels)
     const std::string label = labels.substr(at, comma - at);
     at = comma + 1;
     for (const InteropCase &c : interop_cases) {
+      if (c.shell && label.compare(0, 7, "windows") != 0) continue;
       if (!seen.count(label + "." + c.name + ".haes")) {
         printf("FAIL: the file %s.%s.haes is missing\n", label.c_str(), c.name);
         failures++;
@@ -1344,6 +1474,9 @@ int main(int argc, char **argv)
   sources_are_ascii();
   messages_are_utf8();
   terminal_tests(nfc);
+#ifdef _WIN32
+  powershell_tests(nfc);
+#endif
   residue(nfc, other);
 
   remove_tree(tmp);

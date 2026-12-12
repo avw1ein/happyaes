@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Andy van Wezel
 //
-// The platform layer: everything that needs an operating system. It is implemented in platform_posix.cpp
-// (Linux), and no other file of the program includes an OS header. The rest of
+// The platform layer: everything that needs an operating system. It is implemented once per OS
+// (platform_posix.cpp for Linux, platform_win32.cpp for Windows), and no other file of the program
+// includes an OS header. The rest of
 // the program sees text as UTF-8 and data as bytes; converting at the edge is the job of this layer
 // (see STRUCTURE.md, sections 2 and 11).
 //
@@ -52,7 +53,7 @@ bool same_file(const std::string &a, const std::string &b);
 uint64_t available_memory();
 
 // True if the CPU has the AES instructions that aes_x86.cpp or aes_arm.cpp use: AES-NI on x86-64, the
-// ARMv8 Cryptography Extensions on arm64.
+// ARMv8 Cryptography Extensions on arm64. False on any other CPU.
 bool cpu_has_aes();
 
 // Disables core dumps and the attaching of debuggers by other processes of the same user, as far
@@ -106,3 +107,8 @@ bool stdin_is_terminal();
 // off.
 bool read_secret_line(const char *prompt, SecretBuf &line);
 
+#ifdef _WIN32
+#include <vector>
+// Windows only: the arguments of wmain as UTF-8. False if one is not valid UTF-16 (an unpaired surrogate).
+bool utf8_args(int argc, wchar_t **argv, std::vector<std::string> &out);
+#endif

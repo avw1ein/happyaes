@@ -10,6 +10,38 @@ the text of the GitHub Release (the skill make-release, `.github/skills/make-rel
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-12
+
+The file format is unchanged: HappyAES 1.0.0. Files of every system open on every other.
+
+### Added
+
+- **Windows on x86-64 and arm64.** Release binaries `happyaes-X.Y.Z-windows-x86_64.exe` and
+  `happyaes-X.Y.Z-windows-arm64.exe`, built with MSVC with the C++ runtime linked in, for Windows 10 and
+  later; not signed with Authenticode, so SmartScreen may warn about a downloaded copy. Each comes with an
+  SBOM and attestations of its build provenance and its SBOM, as the Linux binaries do.
+- **A platform layer for Windows** (`src/platform_win32.cpp`): the arguments as UTF-16 (`wmain`), the phrase
+  read from the console without echo and turned into UTF-8 in constant time (`utf16_to_utf8`), Ctrl+Z as the
+  end of the input, `BCryptGenRandom`, output through a temporary file that the system deletes if the run is
+  ended, locked and wiped memory (`VirtualLock`), no crash dumps of secrets, an access list that keeps
+  debuggers of the same user out, mitigation policies against injected code, and DIT on arm64. Hardened with
+  `/GS /sdl /guard:cf /Qspectre`, ASLR with high entropy, DEP and CET compatibility on x86-64.
+- **Windows in the tests:** the console through a pseudo-console, what PowerShell 5.1, PowerShell 7 and
+  `cmd.exe` hand to the program, the residue scan, the hardening of the PE file and of the process.
+- **The release opens the files of every binary with every other** (Linux and Windows, x86-64 and arm64)
+  before it attests and publishes anything.
+- **Workflows on every push:** `build.yml` builds and tests Linux and Windows on x86-64 and arm64 (GCC,
+  Clang, MSVC, MinGW, static, portable AES, sanitizers) and opens the files of each build with every other;
+  `constant-time.yml` (Valgrind and the disassembly gate on Linux, the timing test on Linux and Windows) and
+  `unicode.yml` run when the code they check changes. The release requires `build.yml` to be green on the
+  release commit.
+- **Local checks in parallel:** `tools/check_local.sh` runs every build of the local check list at once,
+  within the threads and the free memory of the machine, the timing test last and alone. The presets build
+  with Ninja. New presets: `s390x`, a big-endian test build under QEMU that runs the unit tests and opens
+  files with the x86-64 build, and `mingw-x86_64`, which compiles and links the Windows code with MinGW-w64.
+
+There is no macOS binary and no macOS runner: GitHub's macOS runners are too slow and too scarce.
+
 ## [1.0.1] - 2026-12-12
 
 The file format is unchanged: HappyAES 1.0.0.

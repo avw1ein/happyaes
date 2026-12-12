@@ -1,17 +1,24 @@
 ---
 name: make-release
-description: Make a HappyAES release. Use when asked to make, cut, publish or tag a release, bump the version, or "release X.Y.Z". Knows the two separate versions (program version vs file format version), the files each one touches, the local checks, the tag-triggered release workflow on the Linux runners (x86-64 and arm64) with its SBOMs, attestations and checksums, and what to do when something fails.
+description: Make a HappyAES release. Use when asked to make, cut, publish or tag a release, bump the version, or "release X.Y.Z". Knows the two separate versions (program version vs file format version), the files each one touches, the local checks, the build workflow that must be green first, the tag-triggered release workflow on the Linux and Windows runners (x86-64 and arm64) with its interop check, SBOMs, attestations and checksums, and what to do when something fails.
 ---
 
 # Making a HappyAES release
 
 A release is a **version tag** `vX.Y.Z` on `main`. Pushing the tag runs
-[release.yml](../../workflows/release.yml), the one workflow of the repository, on Linux runners only: it
-builds and tests `happyaes-X.Y.Z-linux-x86_64` on `ubuntu-22.04` and `happyaes-X.Y.Z-linux-arm64` on
-`ubuntu-22.04-arm` (both static PIEs), makes a CycloneDX SBOM (`.cdx.json`) for each, attests the build
-provenance and the SBOM of each binary, and creates the GitHub Release in the public repository
-`avw1ein/happyaes` with the two binaries, the two SBOMs and `SHA256SUMS`. Every check before the tag runs on
-the local machine. Everything before the tag is yours to do and verify; the tag is the point of no return.
+[release.yml](../../workflows/release.yml) on four runners: it builds and tests
+`happyaes-X.Y.Z-linux-x86_64` on `ubuntu-22.04` and `happyaes-X.Y.Z-linux-arm64` on `ubuntu-22.04-arm` (both
+static PIEs), and `happyaes-X.Y.Z-windows-x86_64.exe` on `windows-2025-vs2026` and
+`happyaes-X.Y.Z-windows-arm64.exe` on `windows-11-arm` (MSVC, the C++ runtime linked in, not signed); opens
+the files of every binary with every other (`interop`); makes a CycloneDX SBOM (`.cdx.json`) for each,
+attests the build provenance and the SBOM of each binary, and creates the GitHub Release in the public
+repository `avw1ein/happyaes` with the four binaries, the four SBOMs and `SHA256SUMS`. There is no macOS
+binary: GitHub's macOS runners are too slow and too scarce.
+
+Every check before the push runs on the local machine (`tools/check_local.sh`); the push of `main` runs
+[build.yml](../../workflows/build.yml) (and `constant-time.yml` and `unicode.yml` when it touches their files),
+which must be green on the release commit before the tag. Everything before the tag is yours to do and
+verify; the tag is the point of no return.
 
 Pushing, starting and watching runs is the work of the runner monitor, a subagent on a small model
 (Claude Haiku): the runner-driven-development skill
@@ -53,9 +60,10 @@ the owner the commands.
 - `git status --porcelain` is empty, `main` is checked out, `gh auth status` works.
 - The tag is new: `git fetch origin --tags`, then `git tag -l vX.Y.Z` and `git ls-remote --tags origin vX.Y.Z`
   are both empty.
-- The tools: g++ and clang++, cmake 3.21 or newer, valgrind (with `valgrind/memcheck.h`), g++-aarch64-linux-gnu,
-  qemu-user with qemu-user-binfmt, binutils for aarch64 (objdump), and about 3 GiB of free memory for the
-  phrase tests.
+- The tools: g++ and clang++, cmake 3.21 or newer, ninja, valgrind (with `valgrind/memcheck.h`),
+  g++-aarch64-linux-gnu, g++-s390x-linux-gnu, g++-mingw-w64-x86-64, qemu-user with qemu-user-binfmt, binutils
+  for aarch64 (objdump), and free memory for the phrase tests: 2.5 GiB for each that runs at once
+  (`tools/check_local.sh` shares out what there is).
 
 ## 3. Prepare the release commit (no format added)
 
@@ -67,35 +75,40 @@ the owner the commands.
    with a line that says the file format is unchanged.
 4. Nothing else carries the version: the usage banner, the test of the usage text and the SBOM read
    `PACKAGE_VERSION`.
-5. Run the whole local check list of TESTING.md section 1 from a clean tree (`rm -rf build`), and the
-   interop between the x86-64 and arm64 builds (TESTING.md section 6). Every job must pass; a skipped part
-   must be one that TESTING.md names as skipped on this machine.
+5. Run the whole local check list of TESTING.md section 1 from a clean tree (`rm -rf build`, then
+   `tools/check_local.sh`; it runs every build at once, the interop between the x86-64 and arm64 builds and
+   the s390x build among them, and the timing test last). Every build must pass; a skipped part must be one
+   that TESTING.md names as skipped on this machine.
 6. Commit only the intended files with a message such as `Release X.Y.Z` and the co-author trailer.
 
-## 4. Push the commit and try the release workflow
+## 4. Push the commit, wait for the build workflow, and try the release workflow
 
-The brief for the runner monitor, as its `Do:` line, with `release (dry run)` as the workflow to expect and a
-time budget of 60 minutes:
+The brief for the runner monitor, as its `Do:` line, with `build`, then `release (dry run)` as the workflows
+to expect and a time budget of 90 minutes:
 
 ```text
-Push main (git push origin main), then start the release workflow on main as a dry run
+Push main (git push origin main) and watch the runs that the push starts (build, and constant-time or
+unicode if they start). When all of them have succeeded, start the release workflow on main as a dry run
 (gh workflow run release.yml --ref main) and watch it. When it has succeeded, download its artifacts into
 a new temporary directory and report the file names, the output of `file` for each binary, the banner line
-of the x86-64 binary run without arguments, the result of decrypting hello.haes with each binary (the arm64
-one under QEMU on a CPU with BTI), and the SHA-256 sums of the files:
+of the x86-64 Linux binary run without arguments, the result of decrypting hello.haes with each Linux binary
+(the arm64 one under QEMU on a CPU with BTI), the hardening check of each Windows binary, and the SHA-256
+sums of the files:
   chmod +x <dir>/release-*/happyaes-*-linux-x86_64 <dir>/release-*/happyaes-*-linux-arm64
   <x86-64 binary> act=dm in=hello.haes out=<dir>/x.txt key=sample.key
   qemu-aarch64 -cpu max <arm64 binary> act=dm in=hello.haes out=<dir>/a.txt key=sample.key
   cmp <dir>/x.txt <dir>/a.txt && head -n 1 <dir>/x.txt
+  for w in <dir>/release-*/happyaes-*-windows-*.exe; do cmake -DBINARY=$w -DCOMPILER_ID=MSVC -P cmake/check_hardening.cmake; done
 ```
 
 The arm64 runner's CPU may have no BTI, so a binary that a CPU with BTI stops can pass every test there;
-`qemu-aarch64 -cpu max` enforces BTI.
+`qemu-aarch64 -cpu max` enforces BTI. The Windows binaries do not run on the local machine: their tests and
+the interop job of the dry run are what shows that they work.
 
-A push of `main` starts nothing; the dry run does everything but attest and publish, and a failure on one of
-the two runners (a new compiler warning on Ubuntu 22.04, a runner label that went away, a skip that the local
-machine does not have) is better found before the tag. Fix forward with a normal commit and a new hand-off.
-Do not tag until the dry run of the release commit has passed.
+The dry run does everything but attest and publish, and a failure on one of the four runners (a new compiler
+warning on Ubuntu 22.04 or in MSVC, a runner label that went away, a skip that the local machine does not
+have) is better found before the tag. Fix forward with a normal commit and a new hand-off. Do not tag until
+`build.yml` and the dry run of the release commit have passed.
 
 ## 5. Tag and publish (the irreversible step: this is where the go-ahead is needed)
 
@@ -115,31 +128,33 @@ and do nothing else: delete no tag and no release.
 ```
 
 The workflow then: checks that the tagged commit is on `main`, that the tag is `v` + `PACKAGE_VERSION` and
-that `CHANGELOG.md` has a section for the version (`prepare`); builds with the preset `ci` and
-`-DHAPPYAES_STATIC=ON`, runs the whole `ctest`, checks that the binary is static and that its banner names
-the version, and makes the SBOM with the target `sbom` (`build`, natively on each runner); attests the build
-provenance and the SBOM of each binary (`attest`, one job per file, `actions/attest` without and with
-`sbom-path`); and, when all of that succeeded, verifies the attestations, writes `SHA256SUMS` over the
-binaries and the SBOMs and runs `gh release create --verify-tag --notes-file` with the changelog section
-(`publish`).
+that `CHANGELOG.md` has a section for the version (`prepare`); builds natively on each runner (`build`):
+Linux with the preset `ci` and `-DHAPPYAES_STATIC=ON`, checking that the binary is static, Windows with
+MSVC (`-DHAPPYAES_WERROR=ON`, with `HAPPYAES_EXPECT_DIT=1` on arm64); runs the whole `ctest`, checks that the
+banner names the version, makes the interop files and the SBOM with `tools/gen_sbom.sh`; opens the interop
+files of all four binaries on each runner (`interop`); attests the build provenance and the SBOM of each
+binary (`attest`, one job per file, `actions/attest` without and with `sbom-path`); and, when all of that
+succeeded, verifies the attestations, writes `SHA256SUMS` over the binaries and the SBOMs and runs
+`gh release create --verify-tag --notes-file` with the changelog section (`publish`).
 
 ## 6. Verify the release
 
 The runner monitor runs these as part of its brief of section 5; you read the output in its report.
 
 ```sh
-gh release view vX.Y.Z --json url,assets --jq '.url, (.assets[].name)'   # 5 assets: 2 binaries, 2 SBOMs, SHA256SUMS
+gh release view vX.Y.Z --json url,assets --jq '.url, (.assets[].name)'   # 9 assets: 4 binaries, 4 SBOMs, SHA256SUMS
 d=$(mktemp -d) && gh release download vX.Y.Z --dir "$d" && (cd "$d" && sha256sum -c SHA256SUMS)
-for a in x86_64 arm64; do
-  gh attestation verify "$d/happyaes-X.Y.Z-linux-$a" --repo avw1ein/happyaes                                              # build provenance
-  gh attestation verify "$d/happyaes-X.Y.Z-linux-$a" --repo avw1ein/happyaes --predicate-type https://cyclonedx.org/bom   # SBOM
+for f in linux-x86_64 linux-arm64 windows-x86_64.exe windows-arm64.exe; do
+  gh attestation verify "$d/happyaes-X.Y.Z-$f" --repo avw1ein/happyaes                                              # build provenance
+  gh attestation verify "$d/happyaes-X.Y.Z-$f" --repo avw1ein/happyaes --predicate-type https://cyclonedx.org/bom   # SBOM
 done
+for a in x86_64 arm64; do cmake -DBINARY="$d/happyaes-X.Y.Z-windows-$a.exe" -DCOMPILER_ID=MSVC -P cmake/check_hardening.cmake; done
 chmod +x "$d"/happyaes-X.Y.Z-linux-* && "$d/happyaes-X.Y.Z-linux-x86_64" 2>&1 | head -n 1                  # HappyAES X.Y.Z
 "$d/happyaes-X.Y.Z-linux-x86_64" act=dm in=hello.haes out="$d/hello.txt" key=sample.key && head -n 3 "$d/hello.txt"
 qemu-aarch64 -cpu max "$d/happyaes-X.Y.Z-linux-arm64" act=dm in=hello.haes out="$d/hello-arm64.txt" key=sample.key && cmp "$d/hello.txt" "$d/hello-arm64.txt"
 ```
 
-`hello.haes` is in the e-mail style, hence `act=dm`; `qemu-aarch64 -cpu max` enforces BTI. `file` says static-pie for both architectures, and each SBOM names its platform and the hash of its binary.
+`hello.haes` is in the e-mail style, hence `act=dm`; `qemu-aarch64 -cpu max` enforces BTI. `file` says static-pie for both Linux binaries and PE32+ for both Windows binaries (x86-64 and Aarch64), and each SBOM names its platform and the hash of its binary.
 `gh attestation` needs gh 2.49 or newer. Clean up the temp directory.
 
 ## 7. When something goes wrong

@@ -31,6 +31,9 @@
 // The preloaded program stays the one thing that is measured: a leak injected into main's frames
 // (a 400-byte and a 30 KB stack array left unwiped) is still found, and scrub_stack removes it.
 
+#if defined(_WIN32) && !defined(_CRT_SECURE_NO_WARNINGS)
+#define _CRT_SECURE_NO_WARNINGS  // sscanf and getenv are fine here
+#endif
 
 #include "residue_core.h"
 
@@ -39,8 +42,20 @@
 #include <cstdlib>
 #include <cstring>
 
+#if defined(_WIN32)
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <malloc.h>
+#include <windows.h>
+#define SCAN_ALLOCA _alloca
+#else
 #include <alloca.h>
 #define SCAN_ALLOCA alloca
+#endif
 
 namespace {
 
@@ -66,9 +81,37 @@ class Regions {
   bool next(uintptr_t *lo, uintptr_t *hi, char *desc, size_t desc_len);
 
  private:
+#if defined(_WIN32)
+  uintptr_t at;
+#else
   FILE *maps;
+#endif
 };
 
+#if defined(_WIN32)
+
+Regions::Regions() : at(0) {}
+Regions::~Regions() {}
+
+bool Regions::next(uintptr_t *lo, uintptr_t *hi, char *desc, size_t desc_len)
+{
+  MEMORY_BASIC_INFORMATION mbi;
+  while (VirtualQuery((const void *)at, &mbi, sizeof mbi) == sizeof mbi) {
+    const uintptr_t base = (uintptr_t)mbi.BaseAddress, end = base + mbi.RegionSize;
+    at = end;
+    const DWORD writable = PAGE_READWRITE | PAGE_WRITECOPY | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY;
+    if (mbi.State == MEM_COMMIT && mbi.Type != MEM_MAPPED && (mbi.Protect & writable) && !(mbi.Protect & (PAGE_GUARD | PAGE_NOACCESS))) {
+      *lo = base;
+      *hi = end;
+      snprintf(desc, desc_len, "%p-%p type %lx protect %lx", (void *)base, (void *)end, (unsigned long)mbi.Type, (unsigned long)mbi.Protect);
+      return true;
+    }
+    if (end <= base) break;
+  }
+  return false;
+}
+
+#else
 
 Regions::Regions() : maps(fopen("/proc/self/maps", "r")) {}
 Regions::~Regions()
@@ -94,6 +137,7 @@ bool Regions::next(uintptr_t *lo, uintptr_t *hi, char *desc, size_t desc_len)
   return false;
 }
 
+#endif
 
 // A plain search, so that what the scanner does with a mark (and where it keeps it) is visible here and
 // not hidden in a library function. Hits in this scanner's own frames were what failed CI before; whether

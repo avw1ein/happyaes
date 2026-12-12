@@ -12,7 +12,7 @@ HappyAES is a one-person project with no independent review. Expect a reply, not
 
 ## What is supported
 
-Release 1.0.1 and `main`, on Linux on x86-64 and on arm64. The program reads and writes one file
+Release 1.1.0 and `main`, on Linux and Windows, each on x86-64 and on arm64 (no macOS build). The program reads and writes one file
 format, format 1.0.0 (one AES-256 layer, CBC with a 128-bit tweak per block, HMAC-SHA-256, a
 256-bit key). The format does not change: a change to the bytes of a file or to their meaning is a
 format with a name and magic bytes of its own, announced in the [changelog](CHANGELOG.md), so a
@@ -52,14 +52,15 @@ is HappyAES's own.
   it: every guess costs the attacker one Argon2 run with 2 GiB of memory, on one file, and no more.
   Use a random string from a password manager, or a key file with four random keys (README,
   section 7).
-- **Someone who can run code as you, or as root.** That person can read the process's memory, the
+- **Someone who can run code as you, or as root or an administrator.** That person can read the process's memory, the
   file you typed the phrase into, the plaintext before and after. The measures against debuggers
   and dumps (README, section 8) are mitigations, not boundaries.
 - **Swap and hibernation.** Keys and the phrase are locked in RAM as far as the system allows, but
   the 2 GiB table and your data usually cannot be, and a hibernation file holds all of RAM. Use
-  encrypted swap or an encrypted disk, and do not hibernate while you work with secrets. Where the
-  limit allows 2 GiB the table is a `memfd_secret` mapping, which is never swapped and blocks
-  hibernation while it exists; `requirelock` on the command line, or `HAPPYAES_REQUIRE_LOCK=1`,
+  encrypted swap or an encrypted disk, and do not hibernate while you work with secrets. On Linux, where
+  the limit allows 2 GiB, the table is a `memfd_secret` mapping, which is never swapped and blocks
+  hibernation while it exists; Windows has no such mapping, so there the table can be paged out
+  unless it is locked; `requirelock` on the command line, or `HAPPYAES_REQUIRE_LOCK=1`,
   makes the program stop (error 15) when it cannot lock the table.
 - **Timing and cache observation on a shared machine.** AES-256 (the bitsliced code and the AES
   instructions of the CPU), SHA-256 and HMAC, BLAKE2b, the key derivation, the cipher, the
@@ -85,7 +86,8 @@ is HappyAES's own.
   where no untrusted code runs if this is your concern.
 - **Look-alike phrases.** Different characters that look alike (straight and curly quotes, a Latin
   and a Cyrillic letter) give different keys, and a shell that changes the encoding of a phrase
-  before the program sees it gives the key of another phrase, with no error. A random ASCII phrase
+  before the program sees it gives the key of another phrase, with no error (Windows PowerShell 5.1
+  pipes ASCII unless told otherwise, README section 7). A random ASCII phrase
   avoids both.
 - **Deletion.** The original file stays where it is.
 
@@ -117,6 +119,9 @@ Named, because the test machines cannot show them (details in [TESTING.md](TESTI
   code is tested in every build, and a build without the code for the instructions
   (`-DHAPPYAES_HW_AES=OFF`) runs the whole suite on it; that a normal build finds no instructions
   on such a CPU and takes the bitsliced code has not been seen;
+- the Windows build on the test machine: it is compiled and linked there with MinGW-w64, and its tests
+  (the console, PowerShell and `cmd.exe`, the residue scan, the hardening of the process) run on GitHub's
+  Windows runners only, x86-64 and arm64;
 - your own terminal emulator and shell profile.
 
 ## Verifying a download
@@ -131,8 +136,12 @@ gh attestation verify happyaes-X.Y.Z-linux-x86_64 --repo avw1ein/happyaes
 gh attestation verify happyaes-X.Y.Z-linux-x86_64 --repo avw1ein/happyaes --predicate-type https://cyclonedx.org/bom
 ```
 
-The same for `happyaes-X.Y.Z-linux-arm64`. The binaries are not signed with a key of their own; the
-attestations are what ties them to the tagged commit and the workflow that built them.
+The same for `happyaes-X.Y.Z-linux-arm64`, `happyaes-X.Y.Z-windows-x86_64.exe` and
+`happyaes-X.Y.Z-windows-arm64.exe`. On Windows without `sha256sum`, PowerShell gives the hash:
+`Get-FileHash happyaes-X.Y.Z-windows-x86_64.exe` (compare it with the line in `SHA256SUMS`). The binaries are
+not signed with a key of their own, and the Windows binaries carry no Authenticode signature, so
+SmartScreen may warn about a downloaded copy; the attestations are what ties them to the tagged commit and
+the workflow that built them.
 
 ## Verifying a build
 
@@ -146,13 +155,17 @@ sha256sum build/ci/happyaes
 The SBOM is CycloneDX 1.5 JSON. It names the binary with its SHA-256, the shared libraries it
 loads (or the archives of the C and C++ runtime of a static build), the Unicode data and the AES
 S-box circuits compiled into it, and the compiler that built it. `--preset arm64` does the same for
-the arm64 build, in `build/arm64/happyaes.cdx.json`. The SHA-256 in the SBOM and the output of
+the arm64 build, in `build/arm64/happyaes.cdx.json`. On Windows, in Git Bash:
+`bash tools/gen_sbom.sh build/Release/happyaes.exe > happyaes.cdx.json`, with `SBOM_COMPILER_NAME` and
+`SBOM_COMPILER_VERSION` set to the compiler (MSVC cannot be asked for its version that way). The SHA-256 in the SBOM and the output of
 `sha256sum` name the same file; compare them with the figures of whoever gave you a binary.
 
 ## Supply chain
 
-HappyAES links no library other than the C and C++ runtime of the system, and with
-`-DHAPPYAES_STATIC=ON` it links that in as well (a static PIE). Every algorithm is implemented in
+On Linux HappyAES links no library other than the C and C++ runtime of the system, and with
+`-DHAPPYAES_STATIC=ON` it links that in as well (a static PIE). On Windows the C and C++ runtime of the
+compiler is linked in (MSVC `/MT`, with the Universal C Runtime of the Windows SDK; MinGW `-static`), and the
+program loads only libraries of the system (`kernel32`, `advapi32`, `bcrypt`). Every algorithm is implemented in
 this repository from its published standard: AES-256, SHA-256, HMAC, BLAKE2b, Argon2i, Argon2id and
 CRC-32. Two pieces of outside material are bundled, both as source files:
 

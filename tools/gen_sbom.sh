@@ -4,14 +4,20 @@
 #
 # Writes a CycloneDX 1.5 SBOM (JSON) for a built happyaes binary to stdout: the binary with its
 # SHA-256, the shared libraries it really loads, the Unicode data and the AES S-box circuits that
-# are compiled in, and the compiler that built it: the libraries that the binary names (readelf), found
-# where its compiler finds them, with their distribution package, version and SHA-256 where dpkg or rpm
-# knows them, or the archives of the C and C++ runtime for a static binary. Both ask the binary and its
-# compiler, not the machine that runs the script, so a cross build (arm64 on x86-64) is described as it is.
+# are compiled in, and the compiler that built it. Runs in bash on Linux and on Windows (Git Bash).
+#   Linux (ELF):   the libraries that the binary names (readelf), found where its compiler finds them,
+#                  with their distribution package, version and SHA-256 where dpkg or rpm knows them,
+#                  or the archives of the C and C++ runtime for a static binary. Both ask the binary and
+#                  its compiler, not the machine that runs the script, so a cross build (arm64 on
+#                  x86-64) is described as it is.
+#   Windows (PE):  the C and C++ runtime of the compiler, which is linked in, as one component with the
+#                  version of the compiler; the rest belongs to the system.
 #
-#   tools/gen_sbom.sh ./happyaes > happyaes.cdx.json        (or: cmake --build <dir> --target sbom)
+#   tools/gen_sbom.sh ./happyaes > happyaes.cdx.json        (or: cmake --build <dir> --target sbom, Linux)
 #
-# SOURCE_DATE_EPOCH, if set, fixes the timestamp. The compiler is asked with --version.
+# SOURCE_DATE_EPOCH, if set, fixes the timestamp. SBOM_COMPILER_NAME and SBOM_COMPILER_VERSION name
+# the compiler where it cannot be asked (MSVC); otherwise it is asked with --version. SBOM_PLATFORM
+# names the platform (linux-arm64, windows-arm64, ...) where it should be written as the release names it.
 set -eu
 BIN=${1:-./happyaes}
 cd "$(dirname "$0")/.."
@@ -39,16 +45,35 @@ SERIAL="${HEX:0:8}-${HEX:8:4}-4${HEX:13:3}-${VARIANT}${HEX:17:3}-${HEX:20:12}"
 DISTRO_ID=$(sed -n 's/^ID=//p' /etc/os-release 2>/dev/null | tr -d '"' || true)
 DISTRO_ID=${DISTRO_ID:-linux}
 DISTRO_VER=$(sed -n 's/^VERSION_ID=//p' /etc/os-release 2>/dev/null | tr -d '"' || true)
-case "$(readelf -h "$BIN" | sed -n 's/^ *Machine: *//p')" in
-  *X86-64*) PLATFORM=linux-x86_64 ;;
-  *AArch64*) PLATFORM=linux-aarch64 ;;
-  *) echo "gen_sbom: $BIN is neither x86-64 nor arm64" >&2; exit 1 ;;
-esac
+# The bytes at offset $2, $3 of them, as one little-endian number.
+le() { local v=0 i; local b=($(od -An -tu1 -j "$2" -N "$3" "$1")); for ((i = ${#b[@]} - 1; i >= 0; i--)); do v=$((v * 256 + b[i])); done; echo "$v"; }
+if [ "$(od -An -c -N2 "$BIN" | tr -d ' ')" = MZ ]; then
+  KIND=pe
+  case "$(le "$BIN" $(( $(le "$BIN" 60 4) + 4 )) 2)" in
+    34404) PLATFORM=windows-x86_64 ;;  # 0x8664
+    43620) PLATFORM=windows-arm64 ;;   # 0xAA64
+    *) echo "gen_sbom: $BIN is neither x86-64 nor arm64" >&2; exit 1 ;;
+  esac
+else
+  KIND=elf
+  case "$(readelf -h "$BIN" | sed -n 's/^ *Machine: *//p')" in
+    *X86-64*) PLATFORM=linux-x86_64 ;;
+    *AArch64*) PLATFORM=linux-aarch64 ;;
+    *) echo "gen_sbom: $BIN is neither x86-64 nor arm64" >&2; exit 1 ;;
+  esac
+fi
+PLATFORM=${SBOM_PLATFORM:-$PLATFORM}
 
 CXX_BIN=${CXX:-g++}
-CXX_FULL=$("$CXX_BIN" --version 2>/dev/null | head -n 1 || true)
-CXX_VER=$("$CXX_BIN" -dumpfullversion 2>/dev/null || true)
-CXX_NAME=$(basename "$CXX_BIN")
+if [ -n "${SBOM_COMPILER_NAME:-}" ]; then
+  CXX_NAME=$SBOM_COMPILER_NAME
+  CXX_VER=${SBOM_COMPILER_VERSION:-}
+  CXX_FULL="$CXX_NAME ${CXX_VER}"
+else
+  CXX_FULL=$("$CXX_BIN" --version 2>/dev/null | head -n 1 || true)
+  CXX_VER=$("$CXX_BIN" -dumpfullversion 2>/dev/null || true)
+  CXX_NAME=$(basename "$CXX_BIN")
+fi
 
 # Packages (name, version, arch) that own a file, empty if the file belongs to none we can query.
 owner() {
@@ -70,7 +95,12 @@ LIBDESC="Loaded dynamically at run time"
 PROPS=""
 # One line per distinct file the binary loads: the libraries it needs and its dynamic loader. A static
 # binary (no loader) loads nothing: what was linked into it is the archives of the C and C++ runtime.
-if ! readelf -lW "$BIN" | grep -q "INTERP"; then
+# Windows: the binary loads libraries of the system only; the runtime of the compiler is inside it
+# (MSVC: /MT, with the Universal C Runtime of the Windows SDK; MinGW: -static).
+LIBS=""
+if [ "$KIND" = pe ]; then
+  PROPS+='{ "name": "linking", "value": "static runtime" },'
+elif ! readelf -lW "$BIN" | grep -q "INTERP"; then
   LIBDESC="Linked statically into the binary"
   LIBS=""
   for a in libstdc++.a libgcc.a libgcc_eh.a libc.a; do
@@ -123,6 +153,20 @@ comp="    {
       ]
     }"
 deps="\"data:unicode-character-database\", \"data:aes-sbox-circuits\""
+if [ "$KIND" = pe ]; then
+  entry="    {
+      \"bom-ref\": \"lib:compiler-runtime\",
+      \"type\": \"library\",
+      \"name\": \"$(esc "$CXX_NAME") C and C++ runtime\","
+  [ -n "$CXX_VER" ] && entry+="
+      \"version\": \"$(esc "$CXX_VER")\","
+  entry+="
+      \"description\": \"Linked statically into the binary: the C and C++ runtime libraries that come with the compiler and, for MSVC, the Universal C Runtime of the Windows SDK. The version is that of the compiler\"
+    }"
+  comp+=",
+$entry"
+  deps+=", \"lib:compiler-runtime\""
+fi
 for key in ${order[@]+"${order[@]}"}; do
   IFS='|' read -r kind pname pver parch <<<"$key"
   ref="pkg:$pname"
@@ -170,7 +214,7 @@ cat <<EOF
       "type": "application",
       "name": "HappyAES",
       "version": "$VERSION",
-      "description": "Command line file encryption for Linux on x86-64 and arm64: AES-256 on 128-bit blocks in CBC with a 128-bit tweak per block, a 256-bit key, HMAC-SHA-256 authentication, Argon2i or Argon2id phrase derivation. AES-256, SHA-256, HMAC, BLAKE2b, Argon2 and CRC-32 are implemented in this repository from their standards; no cryptographic library is linked.",
+      "description": "Command line file encryption for Linux and Windows on x86-64 and arm64: AES-256 on 128-bit blocks in CBC with a 128-bit tweak per block, a 256-bit key, HMAC-SHA-256 authentication, Argon2i or Argon2id phrase derivation. AES-256, SHA-256, HMAC, BLAKE2b, Argon2 and CRC-32 are implemented in this repository from their standards; no cryptographic library is linked.",
       "author": "Andy van Wezel",
       "licenses": [ { "license": { "id": "MIT" } } ],
       "purl": "pkg:github/avw1ein/happyaes@$VERSION",
