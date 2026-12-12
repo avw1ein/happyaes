@@ -114,7 +114,14 @@ For a quick e-mail-style demonstration:
 cat hello.txt
 ```
 
-`hello.txt`, `hello.haes` and `sample.key` are ASCII files. On Windows, in PowerShell, the program is `.\happyaes.exe` (and `Get-Content hello.txt` shows the text); the arguments are the same.
+On Windows, in PowerShell (in `cmd.exe` the program is `happyaes.exe` and `type` shows a file):
+
+```powershell
+.\happyaes.exe act=dm in=hello.haes out=hello.txt key=sample.key
+Get-Content hello.txt
+```
+
+`hello.txt`, `hello.haes` and `sample.key` are ASCII files. The examples in this README are written for a Linux shell; on Windows the program is `happyaes.exe`, and the arguments are the same.
 
 For a quick demonstration in normal style, encrypt and decrypt a file:
 
@@ -340,6 +347,8 @@ Encrypt whatever you like to transmit, using the `act=em` option. Copy the resul
 ./happyaes act=dm in=letter.haes out=letter.txt key=my.key
 ```
 
+On Windows: `.\happyaes.exe act=em in=letter.txt out=letter.haes key=my.key` in PowerShell, and the same without `.\` in `cmd.exe` when the program is in a folder of the `PATH`.
+
 The identification lines name the format: `*BEGIN HappyAES 1.0.0 message` and `*END HappyAES 1.0.0 message`, and they must each start a line. A message whose lines name another format is error 8 (the beginning) or error 11 (the end). The CRC-32 on the last line catches damage in transmission (error 12); the HMAC tag is what authenticates the message. With `phrase` in the place of `key=`, the words `argon2i` and `argon2id` work as in normal style (section 7).
 
 HappyAES always writes the message with LF line endings. It reads it back however a mail program or an editor saved it: with CR LF or CR line endings, with a byte order mark, as UTF-16 (with its byte order mark), with the damage that quoting in a reply does to it, and with other text before and after it.
@@ -358,7 +367,7 @@ Encrypt using the `act=e` option, and decrypt using the `act=d` option. `act=d` 
 ./happyaes act=d in=myfile.haes out=myfile.out phrase          # a phrase, either Argon2 variant
 ```
 
-The output file contains High-ASCII and should be treated as binary data. Your own data is never translated either: a text file with CR LF line endings decrypts to exactly that file. File names are given to the system as they are, never normalised; a name may hold any character the system allows.
+The output file contains High-ASCII and should be treated as binary data. Your own data is never translated either: a text file with CR LF line endings decrypts to exactly that file. File names are given to the system as they are, never normalised; a name may hold any character the system allows. On Windows the program takes its arguments as Unicode from the system, so a file name in any script works in PowerShell and `cmd.exe` alike; a backslash or a forward slash both separate folders there.
 
 ---
 
@@ -453,7 +462,7 @@ All of the following is best effort: a failing call is ignored and the program c
 | Keys and phrase kept in RAM | `mlock`, as far as `RLIMIT_MEMLOCK` (`ulimit -l`) allows | `VirtualLock`, after raising the working set when needed |
 | Files written | written to a temporary file next to the output (`.happyaes.tmp.XXXXXX`, mode 0600) that replaces it when complete: a failed write leaves an existing output unchanged, and an existing file's mode, owner and hard links are not kept; a run that a signal ends while it writes (Ctrl+C, a closed terminal, a limit on the size of a file or on CPU time) takes the temporary file with it; a symbolic link as output is refused (error 2); a device such as `/dev/null` or a FIFO as output is written to directly, and the FIFO must be yours or root's (error 2 otherwise); the input file or the key file as output, also through a link, is error 6 | written to a temporary file next to the output and moved over it when complete; until then the temporary file is marked to be deleted with its last handle, so that a run that is ended while it writes (Ctrl+C, a closed console) leaves none (not verified: no test ends the program at that moment); a new file inherits the access list of its folder (deliberately: an encrypted file is made to be shared, and a list of the owner alone would also keep out the backup and virus scanners that run as the system); for files that only you may read, restrict the output folder once, for example `icacls <folder> /inheritance:r /grant:r "%USERNAME%:(OI)(CI)F"`, and every new file in it inherits that; a link as output is refused; the input file or the key file as output is error 6 |
 
-The word `requirelock` on the command line (in any position, at most once), or `HAPPYAES_REQUIRE_LOCK=1` in the environment, turns a table that could not be locked in RAM into an error; it concerns phrase mode only, which is where the 2 GiB table is, and either one is enough: the program stops with level 15 before it writes anything. Without it a table that cannot be locked is used anyway, and encrypted swap is the remedy. An ordinary user has an `ulimit -l` far below 2 GiB, so the setting is mostly for machines where the limit is raised on purpose (`ulimit -l unlimited` as root, `LimitMEMLOCK=infinity` in a service, `setcap cap_ipc_lock+ep` on the program).
+The word `requirelock` on the command line (in any position, at most once), or `HAPPYAES_REQUIRE_LOCK=1` in the environment, turns a table that could not be locked in RAM into an error; it concerns phrase mode only, which is where the 2 GiB table is, and either one is enough: the program stops with level 15 before it writes anything. Without it a table that cannot be locked is used anyway, and encrypted swap is the remedy. On Linux an ordinary user has an `ulimit -l` far below 2 GiB, so the setting is mostly for machines where the limit is raised on purpose (`ulimit -l unlimited` as root, `LimitMEMLOCK=infinity` in a service, `setcap cap_ipc_lock+ep` on the program). On Windows there is no such limit to raise: the program asks the system for a working set large enough to lock the table (`SetProcessWorkingSetSize`), and the system grants it or not depending on the memory that is free, so `requirelock` decides there from run to run.
 
 The program itself is built with the hardening of the compiler and the linker. On Linux: stack protection, `_FORTIFY_SOURCE=3`, a position-independent executable with read-only relocations and a stack that cannot be executed, and control-flow protection (IBT and shadow stack on x86-64, PAC on arm64, and BTI where every part of the program has it, which the static release binary does not, since its C library has no BTI). On Windows: stack protection (`/GS`, `/sdl`), the Spectre mitigation of the compiler, control flow guard, ASLR with high entropy, DEP, and CET shadow stack compatibility on x86-64. The build checks the result. The tests read the access list and the mitigation policies back from the running Windows process, and the limits on Linux. Security software may slow the 2 GiB derivation on Windows. Nothing here protects against malware that runs as you.
 
@@ -467,15 +476,15 @@ The program ends with one of sixteen levels: 0 when all went well, and 1 to 15 f
 |------:|---------|
 | 0 | Normal program termination. |
 | 1 | Unable to read from a certain file. |
-| 2 | Unable to write to a certain file; also a symbolic link as output, and a FIFO as output that belongs to another user. |
+| 2 | Unable to write to a certain file; also a symbolic link as output (on Windows any link or junction), and a FIFO as output that belongs to another user (Linux). |
 | 3 | Wrong number of parameters: fewer than four or more than six; also when the program is run without arguments, after the help text. |
-| 4 | Invalid option. |
+| 4 | Invalid option; on Windows also an argument that is not valid Unicode (an unpaired surrogate). |
 | 5 | Faulty key file. |
 | 6 | Input file and output file must differ; so must the key file and the output file, also through a link. |
 | 7 | Not enough memory; phrase mode needs 2 GiB free (see below). |
 | 8 | Can't find beginning of code. |
 | 9 | Duplicate argument on command line; also `argon2i` together with `argon2id`, and `phrase` together with `key=`. |
-| 10 | Argument missing on command line (also `argon2i` or `argon2id` when encrypting with `key=`, where there is no phrase), or no usable phrase (too short, too long, not valid UTF-8, or with a control character, when it does not come from a terminal; also when the input ends before a phrase is typed, and when the echo of the terminal cannot be switched off). |
+| 10 | Argument missing on command line (also `argon2i` or `argon2id` when encrypting with `key=`, where there is no phrase), or no usable phrase (too short, too long, not valid UTF-8, or with a control character, when it does not come from a terminal; also when the input ends before a phrase is typed, with Ctrl+D on Linux or Ctrl+Z and Enter in a Windows console, and when the echo of the terminal or console cannot be switched off). |
 | 11 | Can't find end of code. |
 | 12 | CRC error, e-mail style only. |
 | 13 | Authentication failed: wrong key, or data damaged or altered, or not a file of format 1.0.0; also a file whose header asks for another phrase derivation than the two that encryption writes. |

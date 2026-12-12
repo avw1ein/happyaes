@@ -216,7 +216,7 @@ Free functions by unit:
 
 ### 4.1 Top level
 
-`main` first calls `harden_process`, which switches on the data-independent timing mode of the CPU on arm64 where it has one, sets the core-file limit to zero and clears the dumpable flag, so a crash leaves no core file and other processes of the same user cannot attach a debugger or read the process memory, and then `lock_stack`, which locks a window of stack in RAM. When everything has returned it calls `scrub_stack`, which wipes the same window, so that temporaries and spilled registers the compiler left behind are gone too, and then `exit_process`, which ends the process with `_exit`: the vector registers can still hold plaintext (glibc copies through them), and exit-time code, such as the dynamic linker resolving a lazily bound symbol, would save them on the stack after the wipe. In between, `run` does everything else inside one `try` block (section 8); it is `noinline`, so that its frame lies below the frame of `main` and inside the window that `scrub_stack` wipes.
+`main` (`wmain` on Windows, which first turns the UTF-16 arguments into UTF-8 with `utf8_args`) first calls `harden_process`, which switches on the data-independent timing mode of the CPU on arm64 where it has one, sets the core-file limit to zero and clears the dumpable flag (on Windows: an access list on the process, mitigation policies and no crash dialog; section 12), so a crash leaves no core file and other processes of the same user cannot attach a debugger or read the process memory, and then `lock_stack`, which locks a window of stack in RAM. When everything has returned it calls `scrub_stack`, which wipes the same window, so that temporaries and spilled registers the compiler left behind are gone too, and then `exit_process`, which ends the process with `_exit` (`TerminateProcess` on Windows): the vector registers can still hold plaintext (glibc copies through them), and exit-time code, such as the dynamic linker resolving a lazily bound symbol, would save them on the stack after the wipe. In between, `run` does everything else inside one `try` block (section 8); it is `noinline`, so that its frame lies below the frame of `main` and inside the window that `scrub_stack` wipes.
 
 `run` prints the usage text and returns 3 when there are no arguments. Otherwise `parse_args` takes the four arguments that every run needs (`act=`, `in=`, `out=`, and `key=` or `phrase`) and at most one word of each of the two optional kinds (the phrase KDF, `argon2i` or `argon2id`; `requirelock`), in any order, so four to six in all. Fewer than four or more than six is error 3, an unknown option or an invalid value of `act=` error 4, a duplicate error 9 and a missing argument error 10. `argon2i` together with `argon2id` is error 9, and so is `phrase` together with `key=`, where the key file would not be used; `argon2i` or `argon2id` when encrypting with a key file is error 10. All of this is decided before a phrase is asked. `run` then decides which KDF an encryption writes (below), asks for the phrase, rejects an output that is the same file as the input or as the key file (`same_file`: by name, and by device and inode, so links and other spellings count too), reads the key file and the input and runs the selected pipeline. Output is written last and only if everything before it succeeded.
 
@@ -259,7 +259,7 @@ What an encryption with a phrase writes is decided in `run` before anything is a
 
 Decryption follows the file and needs no KDF word; one that is given is checked for duplicates and contradictions like any other and then ignored, and so are the variables. The KDF variant and its parameters come from header bytes 4 to 7, which must be one of the two sets that encryption writes (section 6.1).
 
-Out-of-memory (`std::bad_alloc`) anywhere between reading and writing is caught in `main` and reported as error 7. In phrase mode `argon2` checks beforehand, with `available_memory()` of the platform layer, that the machine has the memory that the KDF parameters ask for (2 GiB, and 64 MiB for the rest of the process) and exits with error 7 itself, because Linux would otherwise grant the allocation and kill the process later.
+Out-of-memory (`std::bad_alloc`) anywhere between reading and writing is caught in `main` and reported as error 7. In phrase mode `argon2` checks beforehand, with `available_memory()` of the platform layer, that the machine has the memory that the KDF parameters ask for (2 GiB, and 64 MiB for the rest of the process) and exits with error 7 itself, because Linux would otherwise grant the allocation and kill the process later (on Windows the commit of the table fails instead, which is error 7 as well).
 
 ### 4.2 Encryption sequence
 
@@ -515,15 +515,15 @@ All failures end in `errorexit(code)`, which prints a message to stderr and thro
 |---|---|---|
 | 0 | | success |
 | 1 | `readfile`, `readkeyfile` | cannot read (open failure, directory, read error) |
-| 2 | `writefile` | cannot write (also refuses a symbolic link as output, and a FIFO that belongs to another user; the output is a temporary file with mode 0600 that replaces the target only when complete, and is removed on every failure and when a signal ends the program while it writes) |
+| 2 | `writefile` | cannot write (also refuses a symbolic link as output, on Windows any reparse point, and on Linux a FIFO that belongs to another user; the output is a temporary file (mode 0600 on Linux) that replaces the target only when complete, and is removed on every failure and when a signal ends the program while it writes; on Windows the system deletes it when the process is ended) |
 | 3 | `run`, `parse_args` | fewer than four or more than six arguments; no arguments at all prints the usage text |
-| 4 | `parse_args` | an invalid option, or an invalid value of `act=` |
+| 4 | `parse_args`, `wmain` | an invalid option, or an invalid value of `act=`; on Windows an argument that is not valid UTF-16 |
 | 5 | `readkeyfile` | faulty key file |
 | 6 | `run` | the output is the same file as the input or as the key file |
 | 7 | `argon2`, `main` | out of memory: the machine has less than 2 GiB available for the KDF, or an allocation failed |
 | 8 | `low2high` | no BEGIN line of this format |
 | 9 | `parse_args` | a duplicate argument; `argon2i` with `argon2id`; `phrase` with `key=` |
-| 10 | `parse_args`, `getphrase` | a missing argument; `argon2i` or `argon2id` when encrypting with a key file; a phrase that is refused when the input is not a terminal; the end of the input at the prompt; a terminal whose echo cannot be switched off |
+| 10 | `parse_args`, `getphrase` | a missing argument; `argon2i` or `argon2id` when encrypting with a key file; a phrase that is refused when the input is not a terminal; the end of the input at the prompt (Ctrl+D, or Ctrl+Z in a Windows console); a terminal or console whose echo cannot be switched off |
 | 11 | `low2high` | no END line of this format, or a body shorter than the count of the BEGIN line |
 | 12 | `low2high` | CRC mismatch |
 | 13 | `unseal` | authentication failed: wrong key, damaged data, a file that is not of format 1.0.0, or KDF bytes that encryption does not write |
