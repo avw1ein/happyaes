@@ -1,4 +1,4 @@
-# HappyAES 1.1.0
+# HappyAES 1.1.1
 
 Copyright (C) by Andy van Wezel, 2026.
 Released under the MIT License (see [LICENSE](LICENSE)).
