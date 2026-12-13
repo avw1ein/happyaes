@@ -40,7 +40,7 @@ BUILDS=(
   "ct-clang++-O0|cmake --preset ci -B build/ct-clang++-O0 -DCMAKE_CXX_COMPILER=clang++ -DHAPPYAES_OPT_LEVEL=0|ctest --test-dir build/ct-clang++-O0 -L constant-time --output-on-failure -V -j 4|0|"
   "ct-clang++-O2|cmake --preset ci -B build/ct-clang++-O2 -DCMAKE_CXX_COMPILER=clang++ -DHAPPYAES_OPT_LEVEL=2|ctest --test-dir build/ct-clang++-O2 -L constant-time --output-on-failure -V -j 4|0|"
   "ct-clang++-O3|cmake --preset ci -B build/ct-clang++-O3 -DCMAKE_CXX_COMPILER=clang++ -DHAPPYAES_OPT_LEVEL=3|ctest --test-dir build/ct-clang++-O3 -L constant-time --output-on-failure -V -j 4|0|"
-  "unicode|tools/fetch_ucd.sh build/ucd && cmake --preset ci -B build/unicode -DHAPPYAES_REGENERATE_UNICODE=$ROOT/build/ucd|ctest --test-dir build/unicode -R unicode_check --output-on-failure|0|"
+  "unicode|tools/fetch_ucd.sh build/ucd && cmake --preset ci -B build/unicode -DHAPPYAES_REGENERATE_UNICODE=\"\$ROOT/build/ucd\"|ctest --test-dir build/unicode -R unicode_check --output-on-failure|0|"
   "interop|true|interop|1|ci arm64"
   "timing|cmake --preset ci -B build/timing -DHAPPYAES_TIMING_TESTS=ON -DHAPPYAES_TIMING_SCALE=10|ctest --test-dir build/timing -R ct_timing --output-on-failure -V|0|"
 )
