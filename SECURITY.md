@@ -34,9 +34,9 @@ cipher. With a key file of random keys a key search takes about 2^256 guesses, a
 quantum computer, with one file and negligible memory. No input or output of AES is ever visible,
 so the AES key cannot be searched on its own.
 
-There is one layer and no second line of defence. If a tweak were ever used twice under one AES
-key, which needs two files of one key file with the same random 128-bit salt (a chance of about
-2^-65 for 2^32 files), the blocks concerned would be protected by AES-256 alone: about 2^256 work,
+If a tweak were ever used twice under one AES key, which needs two files of one key file with the
+same random 128-bit salt (a chance of about 2^-65 for 2^32 files), AES-256 would remain as it is
+normally used: the blocks concerned would be protected by AES-256 under one key, about 2^256 work,
 about 2^128 on a quantum computer, the figures of the key search, with the data of those blocks and
 negligible memory. The program
 draws the salt and the IV itself for every file and has no option to fix them; code that reuses

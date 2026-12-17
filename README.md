@@ -198,7 +198,6 @@ What you get, with a key file of random keys:
 
 What you pay:
 
-- **One layer.** The cipher is a single AES-256 layer. Behind it there is no second line of defence (section 2.4).
 - **Review.** HappyAES is a hobby project. Its figures are estimates from [ANALYSIS.md](ANALYSIS.md), not proofs, and no person other than the author has reviewed the construction. The security analysis of the program and its code was done by Claude Fable 5.2.
 
 If you need a standard, reviewed construction, use AES-256-GCM or ChaCha20-Poly1305 from a reviewed library. HappyAES has AES-256 at its core, and that does not make it a standard mode: the tweaked chaining around AES-256 and the key derivation are HappyAES's own.
@@ -220,14 +219,14 @@ The AES key has the length of K: AES-256 takes the full 32 bytes that HMAC-SHA-2
 
 This does not make HappyAES an approved cipher. AES-256 is approved; the construction around it has had no outside review.
 
-### 2.4 What one layer gives and what it does not
+### 2.4 What the AES layer does
 
 The 2^256 of a key search comes from HMAC-SHA-256: a guess is checked on the tag, and the cipher is not run. The AES layer does two things:
 
 - **It is necessary.** The tweak is XORed in before and after AES; with nothing between, the two would cancel and leave the plaintext.
 - **It keeps the HMAC values out of sight.** Someone who knows the plaintext still never sees a tweak, only what AES makes of it, so an attack on HMAC-SHA-256 that needs its outputs has nothing to start from. The one HMAC value that can be seen is the tag at the end of a file. Guessing a tag succeeds with a chance of 2^-256 per try; the generic forgery by an internal collision needs about 2^128 tagged messages under one MAC key, and every file has its own MAC key and one tag.
 
-What one layer does not give is a second line of defence. Nothing stands behind AES-256 if the rule of one instance per block is ever broken. That needs a tweak used twice under one AES key: two files of one key file with the same random 128-bit salt, a chance of about 2^-65 for 2^32 files. The blocks concerned would then be protected by AES-256 alone: about 2^256 work for a key search, about 2^128 on a quantum computer, the same figures as the search for K, with the data of those blocks and negligible memory.
+If the rule of one instance per block is ever broken, AES-256 remains as it is normally used. That needs a tweak used twice under one AES key: two files of one key file with the same random 128-bit salt, a chance of about 2^-65 for 2^32 files. The blocks concerned would then be protected by AES-256 under one key: about 2^256 work for a key search, about 2^128 on a quantum computer, the same figures as the search for K, with the data of those blocks and negligible memory.
 
 Two equal inputs to AES within one file need about 2^64 blocks (256 EiB) for an even chance, and even then the attacker cannot see them, because the tweaks are secret. The quantum attacks on tweaked constructions of this kind (Simon's algorithm) need the encryption under the secret key to be run on a superposition of inputs; files are made by the owner's machine only, so there is no such access.
 

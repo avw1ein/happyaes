@@ -20,7 +20,7 @@ HappyAES writes and reads one file format, HappyAES 1.0.0: one AES-256 layer on 
 7. [Attacks on the single AES-256 layer and the tweak](#7-attacks-on-the-single-aes-256-layer-and-the-tweak)
     - [7.1 What a file shows of AES](#71-what-a-file-shows-of-aes)
     - [7.2 Why the tweak closes the door to structural attacks](#72-why-the-tweak-closes-the-door-to-structural-attacks)
-    - [7.3 What one layer does not give](#73-what-one-layer-does-not-give)
+    - [7.3 The cipher layer](#73-the-cipher-layer)
     - [7.4 A tweak used twice](#74-a-tweak-used-twice)
     - [7.5 Equal AES inputs within one file](#75-equal-aes-inputs-within-one-file)
     - [7.6 Simon-type attacks on the tweak](#76-simon-type-attacks-on-the-tweak)
@@ -166,7 +166,7 @@ Under the PRF assumption AES is therefore not what an attacker has to break. It 
 
 - **The PRF assumption.** The generic attacks on HMAC-SHA-256 are a search over its 256-bit key and collisions in its 256-bit chaining state, which need about $2^{128}$ queries under one key. A file of $n$ blocks makes four queries under $K$, $\lceil n/2\rceil$ under its tweak key and one under its MAC key. Section 6 lists the published attacks on HMAC-SHA-256 and what each of them needs.
 - **One use per tweak.** The tweak depends on the salt and on the block index. The salt has 128 bits, so two files made with one key file share a salt with probability $2^{-128}$ per pair, and about $2^{64}$ files are needed before one such pair is expected. What a shared salt gives is in section 7.4.
-- **One layer.** Behind the tweak stands one AES-256 layer and nothing else. If a tweak were ever used twice, the blocks concerned would be protected by AES-256 alone (section 7.4).
+- **AES-256 behind the tweak.** If a tweak were ever used twice, the blocks concerned would still be protected by AES-256 under one key, its standard use (section 7.4).
 
 ## 4. Key search
 
@@ -348,11 +348,11 @@ This depends on the salt and the IV being fresh for every encryption, which [src
 | Differential, slide, integral, biclique | — | pairs or structures of texts of one instance with known differences; the format gives one text per instance and no known difference | — |
 | Equal-mask linear distinguisher (section 7.3) | a count over the data | about $2^{128}$ known blocks under one AES key, that is in one file: $2^{132}$ bytes | a few counters: the data is counted as it comes |
 
-### 7.3 What one layer does not give
+### 7.3 The cipher layer
 
 **The leak is the equal-mask correlations of AES-256.** For a mask $\alpha$, $\alpha\cdot F(y_i)$ is biased by the correlation $c_\alpha$ of $\alpha\cdot y\oplus\alpha\cdot E_k(y)$ (section 3). If AES-256 under the key of a file behaves as a random permutation, the expected square of such a correlation is about $2^{-128}$, so a typical $|c_\alpha|$ is about $2^{-64}$. To see a correlation $c$ takes about $c^{-2}$ samples: **$2^{128}$ known blocks under one AES key, and the AES key of a file encrypts that one file.** The design of AES puts every linear trail over four rounds below a correlation of $2^{-75}$ (section 11.2), so no single trail through the fourteen rounds comes near $2^{-64}$. Even with the data, the result would be a distinguisher on one file, not a key and not a plaintext.
 
-**There is no second line of defence.** The format has one AES layer and nothing behind it. Should the tweak ever fail, through a repeated salt (section 7.4) or through a fault in an implementation that drops it, the blocks concerned are protected by AES-256 alone:
+**Without the tweak, AES-256 remains.** Should the tweak ever fail, through a repeated salt (section 7.4) or through a fault in an implementation that drops it, the blocks concerned are protected by AES-256 as it is normally used:
 
 | | Work | Data | Memory |
 |---|---|---|---|
@@ -365,7 +365,7 @@ Behind the tweak, $2^{256}$ is a work figure without a data figure to raise it, 
 
 A tweak is used twice only when two files have the same AES key and the same tweak key, which needs two files made with one key file and the same random salt of 128 bits. Among $N$ files of one key file that happens with probability about $N^2/2^{129}$: about $2^{-65}$ for $2^{32}$ files, and an even chance near $2^{64}$ files. In phrase mode the salt enters Argon2 as well, and two files share a $K$ only with the same phrase and the same salt.
 
-If it happened, the two files would share every key and every tweak, and their IVs would differ. Blocks at equal positions would then be two texts of one instance $E_i$, with an input difference $\Delta u$ that the attacker knows with known plaintext and an output difference $\Delta c$ that he sees: a known pair of differences of AES-256 under one key. Those blocks lie behind AES-256 alone, **about $2^{256}$ work classically and $2^{128}$ Grover iterations**, with the two files as data and negligible memory. The two files also share the MAC key, so two tags under one key exist. Equal plaintext blocks at equal positions with equal chain values would show as equal ciphertext blocks.
+If it happened, the two files would share every key and every tweak, and their IVs would differ. Blocks at equal positions would then be two texts of one instance $E_i$, with an input difference $\Delta u$ that the attacker knows with known plaintext and an output difference $\Delta c$ that he sees: a known pair of differences of AES-256 under one key. Those blocks are protected by AES-256 under one key, as in its standard use, **about $2^{256}$ work classically and $2^{128}$ Grover iterations**, with the two files as data and negligible memory. The two files also share the MAC key, so two tags under one key exist. Equal plaintext blocks at equal positions with equal chain values would show as equal ciphertext blocks.
 
 ### 7.5 Equal AES inputs within one file
 
@@ -546,7 +546,7 @@ The level of the scheme with a key file is the first row. **Every row below it t
 | Differential, slide, integral, biclique on AES | — | **texts of one instance with known differences; the format gives one text per instance** | — | 7.2 |
 | Equal-mask linear distinguisher on AES | a count | **about $2^{128}$ known blocks of one file, $2^{132}$ bytes** | a few counters | 7.3 |
 | Equal AES inputs or ciphertext blocks within a file | a sort | **about $2^{64}$ blocks of one file, 256 EiB**; even then only an equation in unknown tweaks | the blocks, 256 EiB | 7.5 |
-| A tweak used twice: AES-256 alone | $2^{256}$; $2^{128}$ Grover iterations | **two files of one key file with the same 128-bit salt: an even chance near $2^{64}$ files** | negligible | 7.4 |
+| A tweak used twice: AES-256 under one key | $2^{256}$; $2^{128}$ Grover iterations | **two files of one key file with the same 128-bit salt: an even chance near $2^{64}$ files** | negligible | 7.4 |
 | Grover meets Simon on one instance (Q2) | $2^{128}$ iterations | **superposition queries to one instance; files are classical, and every query has a fresh salt** | qubits of the circuit | 7.6 |
 | Offline Simon (Q1) | a Grover search over the AES key, with Simon on the stored texts | **$2^{43}$ texts of one instance; the format gives one** | the texts | 7.6 |
 | HMAC under superposition queries (Q2) | — | **about $2^{85}$ quantum queries to the keyed function** | quantum memory | 6 |
@@ -555,7 +555,7 @@ The level of the scheme with a key file is the first row. **Every row below it t
 
 - **No proof and no review.** The figures are cost models and heuristic arguments. Under the PRF assumption the argument of section 3 is close to a reduction, but it is not written out in full and nobody else has checked it. A standard construction such as AES-256-GCM gives a reviewed level.
 - **The PRF assumption.** Everything rests on HMAC-SHA-256 under a 32-byte key being a pseudorandom function. Section 6 lists what is known against it.
-- **One layer.** Behind the tweak there is AES-256 and nothing else (section 7.3). The format enforces a fresh salt and IV; a fault in another implementation of the format that reused them would leave AES-256 alone.
+- **Other implementations.** The format enforces a fresh salt and IV; a fault in another implementation of the format that reused them would leave the blocks to AES-256 without the tweak (section 7.3).
 - **Superposition queries.** The Q2 security of the scheme rests on never reusing an instance, not on a proven property of AES (section 7.7).
 - **Side channels of the hardware.** The constant-time tests cover branches, memory addresses and timing differences that they can resolve, with the compilers and on the machines that run them. They do not cover power or electromagnetic measurements (section 6) or effects below the noise.
 - **A host that reads memory.** Root, a debugger with the rights for it and hibernation can read what the program holds (section 9).
