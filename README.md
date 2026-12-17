@@ -198,7 +198,7 @@ What you get, with a key file of random keys:
 
 What you pay:
 
-- **Review.** HappyAES is a hobby project. Its figures are estimates from [ANALYSIS.md](ANALYSIS.md), not proofs, and no person other than the author has reviewed the construction. The security analysis of the program and its code was done by Claude Fable 5.2.
+- **Review.** HappyAES is a hobby project. Its figures are estimates from [ANALYSIS.md](ANALYSIS.md), not proofs, and no person other than the author has reviewed the construction. They hold for a key file of random keys; with a phrase, the phrase sets the strength (section 7). The security analysis of the program and its code was done by Claude Fable 5.2.
 
 If you need a standard, reviewed construction, use AES-256-GCM or ChaCha20-Poly1305 from a reviewed library. HappyAES has AES-256 at its core, and that does not make it a standard mode: the tweaked chaining around AES-256 and the key derivation are HappyAES's own.
 
@@ -248,10 +248,6 @@ Measured on an Intel Core Ultra 7 265 under Linux, on one core, with program 1.0
 | A phrase with `argon2id` (2 GiB, 1 pass, 4 lanes) | adds about 1.8 s |
 | Peak memory with a phrase | 2.0 GiB |
 | File for a message of 1 byte | 88 bytes = 40 header + 16 block + 32 tag |
-
-### 2.6 Limits
-
-The figures in this section are estimates from [ANALYSIS.md](ANALYSIS.md), not proofs, and the construction has not been reviewed by others. They hold for a key file of random keys; with a phrase, the phrase sets the strength (section 7).
 
 ---
 
