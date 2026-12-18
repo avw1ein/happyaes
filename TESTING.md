@@ -387,11 +387,12 @@ UTF-8 `$OutputEncoding`, a key file written by PowerShell 7, and the phrase pipe
 On the runners. [build.yml](.github/workflows/build.yml) makes the files in each build job and uploads them
 with the binaries, then opens all of them in one job per build: Linux x86-64 and arm64, macOS arm64 and
 Intel (the universal build, which runs its own slice on each; labels `macos-arm64` and `macos-x64`), Windows MSVC on x86-64 and arm64, and MinGW,
-so all 7 x 7 combinations are opened. The MinGW files are made in a `pwsh` step:
+so all 7 x 7 combinations are opened (5 x 5 in a run without macOS, `CI_MACOS`, section 7). The MinGW files are made in a `pwsh` step:
 the MSYS2 shell has no PowerShell 7 in its search path. [release.yml](.github/workflows/release.yml) does the
 same with the five release binaries (labels `linux-x86_64`, `linux-arm64`, `macos-universal`,
 `windows-x86_64`, `windows-arm64`) before anything is attested or published; the universal macOS binary
-opens every file on `macos-26` and on `macos-15-intel`, so both of its slices do.
+opens every file on `macos-26` and on `macos-15-intel`, so both of its slices do. A release without macOS
+has four binaries, opened on four runners.
 
 Big endian. The preset `s390x` builds the program for s390x and runs, under QEMU, the unit tests and the test
 `interop` ([cmake/interop_test.cmake](cmake/interop_test.cmake)): the s390x build and the `ci` build
@@ -405,7 +406,15 @@ Every result is a local one first. The workflows run the tests once more on the 
 lines in their logs: [build.yml](.github/workflows/build.yml) on every push of code to a branch, and the
 release workflow on the binaries it publishes. A run of `build.yml` or `constant-time.yml` for code that
 passed before (the record of [tools/ci_record.sh](tools/ci_record.sh)) has its jobs skipped and no logs to
-read: the logs of the run that passed are those of that code. Windows and macOS code has runner results only. What to look at:
+read: the logs of the run that passed are those of that code. Windows and macOS code has runner results only.
+
+The macOS jobs (in `build.yml` the macOS builds and their interop, in `constant-time.yml` the timing test on
+both Macs and the sanitizers on `macos-26`, in `release.yml` the macOS binary) run when the repository
+variable `CI_MACOS` is unset or anything but `false`; the input `macos` of a run started by hand overrides
+it, and the summary of the first job of a run says which it was. A run without macOS leaves the record
+`build-nomacos` or `constant-time-nomacos`, so its logs say nothing about macOS: macOS code (`__APPLE__`, the
+platform layer, the presets `universal` and `ci` on a Mac) needs a run with macOS, and so does a release with
+a macOS binary, which asks for the record of such a run. What to look at:
 
 - **The `ok:`, `info:` and `skipped:` lines.** `ctest -V` (the presets do it) keeps them in the output, and
   `ctest --output-on-failure` shows the output of a failed test. A single test runs with

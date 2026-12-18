@@ -14,7 +14,9 @@ later, ad hoc signed with the hardened runtime, not notarized), and `happyaes-X.
 linked in, not signed); opens the files of every binary with every other (`interop`, the macOS binary on
 `macos-26` and on `macos-15-intel`, so both of its slices); makes a CycloneDX SBOM (`.cdx.json`) for each,
 attests the build provenance and the SBOM of each binary, and creates the GitHub Release in the public
-repository `avw1ein/happyaes` with the five binaries, the five SBOMs and `SHA256SUMS`.
+repository `avw1ein/happyaes` with the five binaries, the five SBOMs and `SHA256SUMS`. With the repository
+variable `CI_MACOS` set to `false` the macOS binary is left out: four binaries and four SBOMs, and the notes
+say so.
 
 Every check before the push runs on the local machine (`tools/check_local.sh`). The release commit goes on a
 branch; its push runs [build.yml](../../workflows/build.yml) (and `constant-time.yml` and `unicode.yml` when
@@ -57,7 +59,12 @@ the owner the commands.
    when it is not merged yet; clean (`git status`, `git log -1`).
 4. **Release notes:** the `## [X.Y.Z] - YYYY-MM-DD` section of `CHANGELOG.md`. Ask what goes in if it is
    not clear from the commits since the last tag.
-5. **Go-ahead for the irreversible part** (section 5). If the request already says to publish, that is it.
+5. **With or without macOS?** Ask the owner for the branch run and again for the tag: the repository
+   variable `CI_MACOS` may still say `false` from other work. A release with a macOS binary needs a run of
+   `build.yml` with macOS for its code; a release without one has four binaries and four SBOMs, and its
+   notes say that it has no macOS binary (the runner-driven-development skill, "With or without macOS").
+   Each brief carries the answer as its line `macOS: yes | no`, and the monitor sets the variable.
+6. **Go-ahead for the irreversible part** (section 5). If the request already says to publish, that is it.
 
 ## 2. Pre-flight checks (stop and report on any failure)
 
@@ -137,20 +144,27 @@ with this `Do:` line, `release` as the workflow to expect and a time budget of 9
 
 ```text
 The owner has given the go-ahead for release X.Y.Z. Push the tag vX.Y.Z (git push origin vX.Y.Z) and
-watch the release run of the tag. When it has succeeded, run the commands of section 6 of
+watch the release run of the tag (the line macOS: of the brief says what CI_MACOS must be before the
+push). When it has succeeded, run the commands of section 6 of
 .github/skills/make-release/SKILL.md and report the names of the assets, the result of sha256sum -c, the
 result of each gh attestation verify, the banner line, and the decryption of hello.haes by both binaries. If the run fails, report the tail of its log,
 and do nothing else: delete no tag and no release.
 ```
 
-The workflow then: checks that the tagged commit is on `main`, that `build.yml` passed its code (the record of
-`tools/ci_record.sh`), that the tag is `v` + `PACKAGE_VERSION` and that `CHANGELOG.md` has a section for the
+When the push of the tag is refused to the monitor (a permission check of the tool), it reports that and
+pushes nothing else; the owner pushes the tag (`git push origin vX.Y.Z`), and a new brief has the monitor
+watch the run that exists and verify the release.
+
+The workflow then: reads `CI_MACOS` once (the summary of `prepare` names the choice); checks that the tagged
+commit is on `main`, that `build.yml` passed its code (the record of `tools/ci_record.sh`: `build`, or
+without macOS also `build-nomacos`), that the tag is `v` + `PACKAGE_VERSION` and that `CHANGELOG.md` has a section for the
 version (`prepare`); builds natively on each runner (`build`):
 Linux with the preset `ci` and `-DHAPPYAES_STATIC=ON`, checking that the binary is static, macOS with
 the preset `universal` (signed ad hoc with the hardened runtime as part of the build), Windows with
 MSVC (`-DHAPPYAES_WERROR=ON`, with `HAPPYAES_EXPECT_DIT=1` on arm64); runs the whole `ctest`, checks that the
 banner names the version, makes the interop files and the SBOM with `tools/gen_sbom.sh`; opens the interop
-files of all five binaries on each runner, the macOS binary on an arm64 and an Intel Mac (`interop`); attests the build provenance and the SBOM of each
+files of all five binaries on each runner, the macOS binary on an arm64 and an Intel Mac (`interop`; without
+macOS four binaries on four runners); attests the build provenance and the SBOM of each
 binary (`attest`, one job per file, `actions/attest` without and with `sbom-path`); and, when all of that
 succeeded, verifies the attestations, writes `SHA256SUMS` over the binaries and the SBOMs and runs
 `gh release create --verify-tag --notes-file` with the changelog section (`publish`).
@@ -160,9 +174,9 @@ succeeded, verifies the attestations, writes `SHA256SUMS` over the binaries and 
 The runner monitor runs these as part of its brief of section 5; you read the output in its report.
 
 ```sh
-gh release view vX.Y.Z --json url,assets --jq '.url, (.assets[].name)'   # 11 assets: 5 binaries, 5 SBOMs, SHA256SUMS
+gh release view vX.Y.Z --json url,assets --jq '.url, (.assets[].name)'   # 11 assets: 5 binaries, 5 SBOMs, SHA256SUMS; without macOS 9
 d=$(mktemp -d) && gh release download vX.Y.Z --dir "$d" && (cd "$d" && sha256sum -c SHA256SUMS)
-for f in linux-x86_64 linux-arm64 macos-universal windows-x86_64.exe windows-arm64.exe; do
+for f in linux-x86_64 linux-arm64 macos-universal windows-x86_64.exe windows-arm64.exe; do   # without macOS, leave out macos-universal
   gh attestation verify "$d/happyaes-X.Y.Z-$f" --repo avw1ein/happyaes                                              # build provenance
   gh attestation verify "$d/happyaes-X.Y.Z-$f" --repo avw1ein/happyaes --predicate-type https://cyclonedx.org/bom   # SBOM
 done

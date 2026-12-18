@@ -9,10 +9,10 @@ HappyAES has four workflows, on Linux, macOS and Windows runners of both archite
 
 | Workflow | Starts on | Jobs | Runners |
 |---|---|---|---|
-| [build.yml](../../workflows/build.yml) | a push of a branch that changes more than documents; by hand | 21: gate, Linux gcc and clang, arm64, static (2, on Ubuntu 22.04 as in the release), portable AES, sanitizers, macOS universal (arm64 and Intel), Windows MSVC (x86-64, arm64), MinGW, interop (7 runners, 7 x 7 builds), record | `ubuntu-22.04`, `ubuntu-22.04-arm`, `ubuntu-24.04`, `ubuntu-24.04-arm`, `macos-26`, `macos-15-intel`, `windows-2025-vs2026`, `windows-11-arm` |
-| [constant-time.yml](../../workflows/constant-time.yml) | a push of a branch that changes the code it checks; by hand | 21: gate, Valgrind (2 architectures x 2 compilers x 3 levels, Linux), timing (6), sanitizers on macOS arm64, record | `ubuntu-24.04`, `ubuntu-24.04-arm`, `macos-26`, `macos-15-intel`, `windows-2025-vs2026`, `windows-11-arm` |
+| [build.yml](../../workflows/build.yml) | a push of a branch that changes more than documents; by hand | 21: gate, Linux gcc and clang, arm64, static (2, on Ubuntu 22.04 as in the release), portable AES, sanitizers, macOS universal (arm64 and Intel), Windows MSVC (x86-64, arm64), MinGW, interop (7 runners, 7 x 7 builds), record; without macOS (`CI_MACOS`) 17, interop 5 x 5 | `ubuntu-22.04`, `ubuntu-22.04-arm`, `ubuntu-24.04`, `ubuntu-24.04-arm`, `macos-26`, `macos-15-intel`, `windows-2025-vs2026`, `windows-11-arm` |
+| [constant-time.yml](../../workflows/constant-time.yml) | a push of a branch that changes the code it checks; by hand | 21: gate, Valgrind (2 architectures x 2 compilers x 3 levels, Linux), timing (6), sanitizers on macOS arm64, record; without macOS 18 | `ubuntu-24.04`, `ubuntu-24.04-arm`, `macos-26`, `macos-15-intel`, `windows-2025-vs2026`, `windows-11-arm` |
 | [unicode.yml](../../workflows/unicode.yml) | a push of a branch that changes the text code or its tables; by hand | 1 | `ubuntu-24.04` |
-| [release.yml](../../workflows/release.yml) | a tag `vX.Y.Z` (the release); by hand (a dry run that publishes nothing) | prepare, build (5), interop (6: the universal macOS binary on both Macs), attest (5), publish | `ubuntu-22.04`, `ubuntu-22.04-arm`, `macos-26`, `macos-15-intel`, `windows-2025-vs2026`, `windows-11-arm` |
+| [release.yml](../../workflows/release.yml) | a tag `vX.Y.Z` (the release); by hand (a dry run that publishes nothing) | prepare, build (5), interop (6: the universal macOS binary on both Macs), attest (5), publish; without macOS 4, 4 and 4 | `ubuntu-22.04`, `ubuntu-22.04-arm`, `macos-26`, `macos-15-intel`, `windows-2025-vs2026`, `windows-11-arm` |
 
 What starts what:
 
@@ -28,6 +28,18 @@ pass leaves an artifact `ci-pass-<workflow>-<fingerprint>` (kept 90 days), the f
 SHA-256 of every file of the commit but the documents (`src/version.h` and the workflows included). The job
 gate of a later run looks for it; a run started by hand runs everything. So code goes to a branch first
 and is merged when it passed; a commit made on `main` is code that no run has passed, and costs a whole run.
+
+**With or without macOS.** The repository variable `CI_MACOS` switches the macOS jobs of all three
+workflows: in `build.yml` the macOS builds and their two interop runners (the interop is then 5 x 5), in
+`constant-time.yml` the timing test on both Macs and `sanitize-macos`, in `release.yml` the macOS binary
+(the release then has four binaries and four SBOMs, and its notes say so). Unset or anything but `false`:
+with macOS. The input `macos` of a run started by hand (`gh workflow run <workflow> -f macos=false`)
+overrides it. The gate decides once, and a rerun keeps its decision. A run without macOS leaves the record
+`<workflow>-nomacos`; a run without macOS accepts either record, a run with macOS and a release with macOS
+only the record of a run with macOS. Before every hand-off of a push or a tag, ask the owner "with or
+without macOS?": code that touches macOS (`__APPLE__`, the platform layer, the presets `universal` and
+`ci` on a Mac, the macOS parts of the workflows) goes with macOS, and so does a release that is to have a
+macOS binary. The brief carries the answer, and the monitor sets the variable before it pushes.
 
 macOS code runs and compiles only on the macOS runners: the local machine has no macOS SDK. Windows code
 runs only on the Windows runners; on the local machine the preset `mingw-x86_64` compiles and links it, and
@@ -114,6 +126,8 @@ Branch: <branch>. Commit: <full hash>, committed locally.
 Do: <push <branch> | push <branch>, and when its runs passed merge it (git push origin <branch>:main) |
      push main (documents only) | watch the run that exists | what the make-release skill gives for a
      release>.
+macOS: <yes | no>. Before the first push, set the variable: gh variable set CI_MACOS --body <true | false>
+     --repo avw1ein/happyaes, and check it with gh variable get CI_MACOS --repo avw1ein/happyaes.
 Expect these workflows for the commit: <build | build, constant-time, unicode | release (dry run) | release>.
 Attempts of the whole run: <1 | 2>.
 In the logs, report every line that matches: FAIL|error|skipped:|info:<|more patterns>.
@@ -122,7 +136,8 @@ Time budget: <60> minutes from now. Follow the rules of the monitor. Change no f
 
 ### The rules of the monitor
 
-1. Change no file, make no commit, create no tag, and push only what the brief names. A workflow is
+1. Change no file, make no commit, create no tag, and push only what the brief names. Set `CI_MACOS` only
+   to the value of the brief, before the push, and not while a run of the brief is queued or running. A workflow is
    started by hand only when the brief asks for it (`gh workflow run release.yml --ref <branch>` for the
    dry run); the runs that a push starts are not started again by hand.
    A tag is pushed only in a release, when the brief names the tag and says that the owner has given
@@ -158,6 +173,9 @@ Time budget: <60> minutes from now. Follow the rules of the monitor. Change no f
 git push origin <branch>                               # a branch
 git push origin <branch>:main                          # the merge of a branch that passed (a fast-forward)
 gh workflow run release.yml --ref main                 # the dry run, only when the brief asks for it
+gh workflow run release.yml --ref main -f macos=false  # the same without macOS, when the brief says macOS: no
+gh variable set CI_MACOS --body false --repo avw1ein/happyaes   # macOS: no (true for yes), before the push
+gh variable get CI_MACOS --repo avw1ein/happyaes
 sha=$(git rev-parse HEAD)
 gh run list --commit "$sha" --limit 20 --json databaseId,workflowName,event,status \
   --jq '.[] | "\(.databaseId) \(.workflowName) \(.event) \(.status)"'""
@@ -214,7 +232,10 @@ gh run download <id> --dir <directory outside the working tree>               # 
 - The five builds of the release are in `build.yml` with the commands of `release.yml`; a change to one is
   made in both.
 - Every job of `build.yml` and `constant-time.yml` but the gate needs the gate and runs only when it says
-  so, and the job record needs every job. The paths-ignore of `build.yml` and the documents of
+  so, and the job record needs every job. A macOS job runs only when the output `macos` of the gate (of
+  `prepare` in `release.yml`) is `true`; a job that needs a macOS job checks the results of its needs and
+  counts a skipped macOS job as passed only when that output is `false`. The runner lists that depend on
+  macOS (interop, timing, the release targets) are made by the gate as JSON. The paths-ignore of `build.yml` and the documents of
   `tools/ci_record.sh` are the same list.
 - A change to `release.yml` is tried with its dry run before the next tag; a change to the others with the
   run that their next push starts.

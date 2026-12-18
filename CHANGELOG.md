@@ -10,6 +10,17 @@ the text of the GitHub Release (the skill make-release, `.github/skills/make-rel
 
 ## [Unreleased]
 
+### Added
+
+- **A switch for the macOS jobs of the workflows.** The repository variable `CI_MACOS` decides whether
+  `build.yml`, `constant-time.yml` and `release.yml` run their macOS jobs: unset or anything but `false`,
+  they run; `false`, they are left out. The input `macos` of a run started by hand overrides it. The first
+  job of each run decides once, so a rerun keeps the decision. A run without macOS leaves the record
+  `build-nomacos` or `constant-time-nomacos` (`tools/ci_record.sh`); a later run without macOS accepts
+  either record, a run with macOS only that of a run with macOS. A release with macOS needs the record of a
+  run of `build.yml` with macOS; a release without macOS has four binaries and four SBOMs, and its notes say
+  that it has no macOS binary.
+
 ## [1.2.0] - 2026-12-18
 
 The file format is unchanged: HappyAES 1.0.0. Files of every system open on every other.

@@ -60,8 +60,12 @@ Each run is for code that has not passed before:
   as after merging a branch that passed, skips its jobs; `release.yml` publishes only code with that record.
 - So code goes to a branch first, the release commit (version and changelog) included; `main` gets it by a
   merge after the branch passed.
+- The repository variable `CI_MACOS` switches the macOS jobs of `build.yml`, `constant-time.yml` and
+  `release.yml` (unset: they run). Before each hand-off of a push or a tag, ask the owner "with or without
+  macOS?"; the brief carries the answer, and the monitor sets the variable before it pushes. A run without
+  macOS leaves the record `build-nomacos`; a release with macOS needs the record of a run with macOS.
 
-GitHub's macOS runners are slow and scarce, and every run of `build.yml` has macOS jobs, so runs take
+GitHub's macOS runners are slow and scarce, and a run of `build.yml` with macOS waits for them, so runs take
 longer (the time budget is in the skill runner-driven-development). Every check runs on the local machine
 first, as parallel as the machine allows:
 

@@ -16,6 +16,13 @@
 #   tools/ci_record.sh passed <workflow> [<commit>]
 #                                                 exit 0 if the repository has that artifact and it has not
 #                                                 expired; needs gh, GH_TOKEN and GITHUB_REPOSITORY
+#   tools/ci_record.sh macos <input> <variable>   true or false: whether a run has its macOS jobs. The
+#                                                 input macos of a run started by hand (true or false)
+#                                                 wins; otherwise the repository variable CI_MACOS;
+#                                                 unset or anything but false is true
+#
+# A run with its macOS jobs records the workflow by its name (build, constant-time); a run without them
+# records <workflow>-nomacos. release.yml with macOS asks for the record build, without macOS for either.
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -38,7 +45,11 @@ case "${1:-}" in
       --jq '[.artifacts[] | select(.expired | not)] | length')
     echo "ci_record: $name: $count"
     [ "$count" -gt 0 ] ;;
+  macos)
+    choice=${2:-}
+    case "$choice" in true|false) ;; *) choice=${3:-true} ;; esac
+    [ "$choice" = false ] && echo false || echo true ;;
   *)
-    echo "ci_record: fingerprint | name <workflow> | passed <workflow> (see the head of $0)" >&2
+    echo "ci_record: fingerprint | name <workflow> | passed <workflow> | macos <input> <variable> (see the head of $0)" >&2
     exit 2 ;;
 esac

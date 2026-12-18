@@ -11,12 +11,20 @@
 #                   when this code changes (the Linux sanitizer build is in build.yml).
 # What this proves and what not is in ANALYSIS.md. The same checks run locally first
 # (tools/check_local.sh, TESTING.md section 1). The jobs gate and record work as in build.yml: a run
-# for code that passed before (tools/ci_record.sh) skips its jobs. A tag starts nothing here.
+# for code that passed before (tools/ci_record.sh) skips its jobs. A tag starts nothing here. The macOS
+# jobs (timing on both Macs, sanitize-macos) follow CI_MACOS as in build.yml, with the records
+# constant-time and constant-time-nomacos.
 
 name: constant-time
 
 on:
   workflow_dispatch:
+    inputs:
+      macos:
+        description: 'The macOS jobs: default follows the repository variable CI_MACOS (unset: true)'
+        type: choice
+        options: [default, 'true', 'false']
+        default: default
   push:
     branches: ['**']
     paths:
@@ -54,14 +62,29 @@ jobs:
     outputs:
       run: ${{ steps.gate.outputs.run }}
       record: ${{ steps.gate.outputs.record }}
+      macos: ${{ steps.gate.outputs.macos }}
+      timing: ${{ steps.gate.outputs.timing }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - id: gate
         env:
           GH_TOKEN: ${{ github.token }}
+          INPUT_MACOS: ${{ inputs.macos }}
+          CI_MACOS: ${{ vars.CI_MACOS }}
         run: |
-          echo "record=$(tools/ci_record.sh name constant-time)" >> "$GITHUB_OUTPUT"
-          if [ "$GITHUB_EVENT_NAME" != workflow_dispatch ] && tools/ci_record.sh passed constant-time; then
+          macos=$(tools/ci_record.sh macos "$INPUT_MACOS" "$CI_MACOS")
+          echo "macos=$macos" >> "$GITHUB_OUTPUT"
+          record=constant-time
+          [ "$macos" = true ] || record=constant-time-nomacos
+          echo "record=$(tools/ci_record.sh name $record)" >> "$GITHUB_OUTPUT"
+          echo "The macOS jobs: $macos." >> "$GITHUB_STEP_SUMMARY"
+          if [ "$macos" = true ]; then
+            echo 'timing=["ubuntu-24.04","ubuntu-24.04-arm","macos-26","macos-15-intel","windows-2025-vs2026","windows-11-arm"]' >> "$GITHUB_OUTPUT"
+          else
+            echo 'timing=["ubuntu-24.04","ubuntu-24.04-arm","windows-2025-vs2026","windows-11-arm"]' >> "$GITHUB_OUTPUT"
+          fi
+          if [ "$GITHUB_EVENT_NAME" != workflow_dispatch ] &&
+             { tools/ci_record.sh passed constant-time || { [ "$macos" = false ] && tools/ci_record.sh passed constant-time-nomacos; }; }; then
             echo "This code passed constant-time.yml before: the jobs are skipped." >> "$GITHUB_STEP_SUMMARY"
             echo "run=false" >> "$GITHUB_OUTPUT"
           else
@@ -94,7 +117,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-26, macos-15-intel, windows-2025-vs2026, windows-11-arm]
+        os: ${{ fromJSON(needs.gate.outputs.timing) }}  # without the Macs when the gate says so
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -105,7 +128,7 @@ jobs:
   # The end-to-end test runs without its residue scan and without the memory limit, as on Linux.
   sanitize-macos:
     needs: gate
-    if: needs.gate.outputs.run == 'true'
+    if: needs.gate.outputs.run == 'true' && needs.gate.outputs.macos == 'true'
     runs-on: macos-26
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -114,9 +137,13 @@ jobs:
       - run: cmake --build build/sanitize
       - run: ctest --test-dir build/sanitize --output-on-failure -V --parallel 4
 
+  # Every job passed (sanitize-macos left out by the gate counts as passed): the record of this code.
   record:
     needs: [gate, valgrind, timing, sanitize-macos]
-    if: needs.gate.outputs.run == 'true'
+    if: >-
+      !cancelled() && needs.gate.outputs.run == 'true' &&
+      needs.valgrind.result == 'success' && needs.timing.result == 'success' &&
+      (needs.sanitize-macos.result == 'success' || (needs.gate.outputs.macos == 'false' && needs.sanitize-macos.result == 'skipped'))
     runs-on: ubuntu-latest
     steps:
       - run: |

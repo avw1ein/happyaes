@@ -11,6 +11,11 @@
 # passed, every job is skipped; otherwise all of them run, and the job record leaves the record when
 # they all passed. A run started by hand runs everything. A tag starts nothing here (release.yml).
 #
+# The macOS jobs run when the repository variable CI_MACOS is not false (unset: they run); the input
+# macos of a run started by hand overrides it. The gate decides once, so a rerun keeps its decision.
+# A run without macOS leaves the record build-nomacos, a run with macOS the record build; a later run
+# without macOS accepts either, a run with macOS only the record build.
+#
 # Nothing is installed beyond Ninja on Linux and macOS (when the image lacks it) and MSYS2 for the
 # MinGW job: the program needs a C++ compiler, CMake and the system headers. The runner labels are
 # pinned (TESTING.md section 7); the local checks come first (TESTING.md section 1).
@@ -26,6 +31,12 @@ on:
       - '.claude/**'
       - 'LICENSE'
   workflow_dispatch:
+    inputs:
+      macos:
+        description: 'The macOS jobs: default follows the repository variable CI_MACOS (unset: true)'
+        type: choice
+        options: [default, 'true', 'false']
+        default: default
 
 permissions:
   contents: read
@@ -44,14 +55,31 @@ jobs:
     outputs:
       run: ${{ steps.gate.outputs.run }}
       record: ${{ steps.gate.outputs.record }}
+      macos: ${{ steps.gate.outputs.macos }}
+      interop: ${{ steps.gate.outputs.interop }}
+      labels: ${{ steps.gate.outputs.labels }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - id: gate
         env:
           GH_TOKEN: ${{ github.token }}
+          INPUT_MACOS: ${{ inputs.macos }}
+          CI_MACOS: ${{ vars.CI_MACOS }}
         run: |
-          echo "record=$(tools/ci_record.sh name build)" >> "$GITHUB_OUTPUT"
-          if [ "$GITHUB_EVENT_NAME" != workflow_dispatch ] && tools/ci_record.sh passed build; then
+          macos=$(tools/ci_record.sh macos "$INPUT_MACOS" "$CI_MACOS")
+          echo "macos=$macos" >> "$GITHUB_OUTPUT"
+          record=build
+          [ "$macos" = true ] || record=build-nomacos
+          echo "record=$(tools/ci_record.sh name $record)" >> "$GITHUB_OUTPUT"
+          echo "The macOS jobs: $macos." >> "$GITHUB_STEP_SUMMARY"
+          # The runners of the job interop, and the builds whose files each of them opens.
+          interop='{"label":"linux-x64","os":"ubuntu-24.04"},{"label":"linux-arm64","os":"ubuntu-24.04-arm"}'
+          [ "$macos" = true ] && interop="$interop"',{"label":"macos-arm64","os":"macos-26"},{"label":"macos-x64","os":"macos-15-intel"}'
+          interop="$interop"',{"label":"windows-msvc","os":"windows-2025-vs2026"},{"label":"windows-mingw","os":"windows-2025-vs2026"},{"label":"windows-arm64","os":"windows-11-arm"}'
+          echo "interop=[$interop]" >> "$GITHUB_OUTPUT"
+          echo "labels=$(echo "$interop" | grep -o '"label":"[^"]*"' | cut -d '"' -f 4 | paste -sd ,)" >> "$GITHUB_OUTPUT"
+          if [ "$GITHUB_EVENT_NAME" != workflow_dispatch ] &&
+             { tools/ci_record.sh passed build || { [ "$macos" = false ] && tools/ci_record.sh passed build-nomacos; }; }; then
             echo "This code passed build.yml before: the jobs are skipped." >> "$GITHUB_STEP_SUMMARY"
             echo "run=false" >> "$GITHUB_OUTPUT"
           else
@@ -175,9 +203,10 @@ jobs:
   # macOS with Apple clang: the universal binary of the release (the preset universal), on an arm64 and
   # an Intel Mac. A universal binary runs its own slice on each runner, so both slices run the whole
   # suite natively; the signature and the hardened runtime are checked by ctest (the test hardening).
+  # Left out when the gate says so (CI_MACOS).
   macos:
     needs: gate
-    if: needs.gate.outputs.run == 'true'
+    if: needs.gate.outputs.run == 'true' && needs.gate.outputs.macos == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -275,20 +304,19 @@ jobs:
 
   # Files made by every build are opened by every build: binary and armored, with a key file, an ASCII
   # phrase and a non-ASCII phrase (also typed another way), and on Windows also made through
-  # PowerShell and cmd.exe (TESTING.md section 6).
+  # PowerShell and cmd.exe (TESTING.md section 6). The runners and the builds come from the gate: without
+  # macOS, five of each. A macOS job counts as passed only when the gate left it out.
   interop:
-    needs: [cmake, linux-arm64, macos, windows-msvc, windows-mingw]
+    needs: [gate, cmake, linux-arm64, macos, windows-msvc, windows-mingw]
+    if: >-
+      !cancelled() && needs.gate.outputs.run == 'true' &&
+      needs.cmake.result == 'success' && needs.linux-arm64.result == 'success' &&
+      needs.windows-msvc.result == 'success' && needs.windows-mingw.result == 'success' &&
+      (needs.macos.result == 'success' || (needs.gate.outputs.macos == 'false' && needs.macos.result == 'skipped'))
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { label: linux-x64, os: ubuntu-24.04 }
-          - { label: linux-arm64, os: ubuntu-24.04-arm }
-          - { label: macos-arm64, os: macos-26 }
-          - { label: macos-x64, os: macos-15-intel }
-          - { label: windows-msvc, os: windows-2025-vs2026 }
-          - { label: windows-mingw, os: windows-2025-vs2026 }
-          - { label: windows-arm64, os: windows-11-arm }
+        include: ${{ fromJSON(needs.gate.outputs.interop) }}
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -309,13 +337,19 @@ jobs:
           [ -f "$exe.exe" ] && exe="$exe.exe"
           chmod +x bin/* 2>/dev/null || true
           ls interop
-          bin/test_e2e* "$exe" . --interop-check interop linux-x64,linux-arm64,macos-arm64,macos-x64,windows-msvc,windows-mingw,windows-arm64
+          bin/test_e2e* "$exe" . --interop-check interop ${{ needs.gate.outputs.labels }}
 
   # Every job passed: the record of this code (tools/ci_record.sh), which a later run for the same code
-  # and release.yml look for.
+  # and release.yml look for; build-nomacos when the gate left the macOS jobs out.
   record:
     needs: [gate, cmake, linux-arm64, linux-static, portable-aes, sanitize, macos, windows-msvc, windows-mingw, interop]
-    if: needs.gate.outputs.run == 'true'
+    if: >-
+      !cancelled() && needs.gate.outputs.run == 'true' &&
+      needs.cmake.result == 'success' && needs.linux-arm64.result == 'success' &&
+      needs.linux-static.result == 'success' && needs.portable-aes.result == 'success' &&
+      needs.sanitize.result == 'success' && needs.windows-msvc.result == 'success' &&
+      needs.windows-mingw.result == 'success' && needs.interop.result == 'success' &&
+      (needs.macos.result == 'success' || (needs.gate.outputs.macos == 'false' && needs.macos.result == 'skipped'))
     runs-on: ubuntu-latest
     steps:
       - run: |

@@ -146,8 +146,8 @@ gh attestation verify happyaes-X.Y.Z-linux-x86_64 --repo avw1ein/happyaes
 gh attestation verify happyaes-X.Y.Z-linux-x86_64 --repo avw1ein/happyaes --predicate-type https://cyclonedx.org/bom
 ```
 
-The same for `happyaes-X.Y.Z-linux-arm64`, `happyaes-X.Y.Z-macos-universal`,
-`happyaes-X.Y.Z-windows-x86_64.exe` and `happyaes-X.Y.Z-windows-arm64.exe`. On macOS without
+The same for `happyaes-X.Y.Z-linux-arm64`, `happyaes-X.Y.Z-macos-universal` (a release built without macOS
+has none, and its notes say so), `happyaes-X.Y.Z-windows-x86_64.exe` and `happyaes-X.Y.Z-windows-arm64.exe`. On macOS without
 `sha256sum`, `shasum -a 256 -c SHA256SUMS` does the same. On Windows without `sha256sum`, PowerShell gives the hash:
 `Get-FileHash happyaes-X.Y.Z-windows-x86_64.exe` (compare it with the line in `SHA256SUMS`). The binaries are
 not signed with a key of their own, the Windows binaries carry no Authenticode signature and the macOS
