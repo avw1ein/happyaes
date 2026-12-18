@@ -451,6 +451,20 @@ read: the logs of the run that passed are those of that code. Windows and macOS 
   with a key file runs at 49 MB/s; 1 MiB takes 0.03 s each way and 16 MiB 0.34 s each way, and
   16 MiB takes 0.80 s to encrypt and 0.90 s to decrypt with `-DHAPPYAES_HW_AES=OFF`. A phrase adds about 7.6 s with Argon2i and about
   1.8 s with Argon2id. The interop step logs the time of every file.
+- **Measured on the runners** (program 1.2.0, commit 50c3734, `build.yml` and `constant-time.yml`):
+  - One pass of AES-256 over data in memory on `macos-26` (the `universal` build): 56 MB/s with the
+    portable code, 1863 MB/s with the AES instructions of the CPU; the sanitizer build of `ci` there, 12 and
+    1073 MB/s.
+  - The hardening check of the universal binary on `macos-26` and `macos-15-intel`: Mach-O with the
+    architectures x86_64 and arm64, signed ad hoc with the hardened runtime (code signature flags
+    `0x10002`, `adhoc,runtime`).
+  - `ct_timing` at scale 10, the largest |t| of a class other than the control: 3.31 on `macos-26` (four
+    blocks in CBC), 2.52 on `macos-15-intel`, 2.31 on `ubuntu-24.04`, 2.14 on `ubuntu-24.04-arm`, 1.63 on
+    `windows-2025-vs2026` and 1.35 on `windows-11-arm`, against the limit of 10. The control (the early-exit
+    compare) gives |t| from 367 (`macos-26`) to 76575 (`ubuntu-24.04-arm`).
+  - Job times: the macOS build about 5 minutes on `macos-26` and 8 on `macos-15-intel`, the macOS interop
+    about 5, the sanitizers on `macos-26` about 7.5, the timing test about 1 on each Mac; a job on `macos-26`
+    can wait for a runner up to the 15 to 17 minutes after which GitHub cancels it.
 
 ## 8. What the tests cannot show
 

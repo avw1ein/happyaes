@@ -602,6 +602,8 @@ compressions of SHA-256: 10 for the keys, 2 for the key pads of the tweak key, 2
 | Added by a phrase through Argon2i, the default | 7.6 s |
 | Added by a phrase through Argon2id | 1.8 s |
 
+The timing test (`ct_timing`, section 9) on GitHub's runners comes from the workflow `constant-time.yml` for program 1.2.0 (commit 50c3734), at scale 10: the largest $|t|$ of a class other than the control is 3.31 (`macos-26`, four blocks in CBC), and at most 2.52 on `macos-15-intel`, `ubuntu-24.04`, `ubuntu-24.04-arm`, `windows-2025-vs2026` and `windows-11-arm`, against the limit of 10; the early-exit compare of the control gives $|t|$ from 367 to 76575. [TESTING.md](TESTING.md), section 7, has the figure of each runner.
+
 ## 15. References
 
 The works that this document cites, with the sections that cite them. How far a statement taken from a work is checked against it is said in the section that cites it. The data of the papers are those of bibliographic records (Crossref, CiNii for Kuwakado and Morii, the publisher's page for Li, Liu, Wang, Dong and Sun), the ePrint numbers those of the IACR ePrint archive, and the RFCs those of the RFC Editor.
