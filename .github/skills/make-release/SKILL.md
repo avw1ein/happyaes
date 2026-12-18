@@ -1,24 +1,27 @@
 ---
 name: make-release
-description: Make a HappyAES release. Use when asked to make, cut, publish or tag a release, bump the version, or "release X.Y.Z". Knows the two separate versions (program version vs file format version), the files each one touches, the local checks, the build workflow that must be green first, the tag-triggered release workflow on the Linux and Windows runners (x86-64 and arm64) with its interop check, SBOMs, attestations and checksums, and what to do when something fails.
+description: Make a HappyAES release. Use when asked to make, cut, publish or tag a release, bump the version, or "release X.Y.Z". Knows the two separate versions (program version vs file format version), the files each one touches, the local checks, the release commit on a branch whose build workflow must pass before the merge, the tag-triggered release workflow on the Linux, macOS and Windows runners (x86-64 and arm64) with its interop check, SBOMs, attestations and checksums, and what to do when something fails.
 ---
 
 # Making a HappyAES release
 
 A release is a **version tag** `vX.Y.Z` on `main`. Pushing the tag runs
-[release.yml](../../workflows/release.yml) on four runners: it builds and tests
+[release.yml](../../workflows/release.yml) on five runners: it builds and tests
 `happyaes-X.Y.Z-linux-x86_64` on `ubuntu-22.04` and `happyaes-X.Y.Z-linux-arm64` on `ubuntu-22.04-arm` (both
-static PIEs), and `happyaes-X.Y.Z-windows-x86_64.exe` on `windows-2025-vs2026` and
-`happyaes-X.Y.Z-windows-arm64.exe` on `windows-11-arm` (MSVC, the C++ runtime linked in, not signed); opens
-the files of every binary with every other (`interop`); makes a CycloneDX SBOM (`.cdx.json`) for each,
+static PIEs), `happyaes-X.Y.Z-macos-universal` on `macos-26` (arm64 and x86-64 in one file, macOS 11 or
+later, ad hoc signed with the hardened runtime, not notarized), and `happyaes-X.Y.Z-windows-x86_64.exe` on
+`windows-2025-vs2026` and `happyaes-X.Y.Z-windows-arm64.exe` on `windows-11-arm` (MSVC, the C++ runtime
+linked in, not signed); opens the files of every binary with every other (`interop`, the macOS binary on
+`macos-26` and on `macos-15-intel`, so both of its slices); makes a CycloneDX SBOM (`.cdx.json`) for each,
 attests the build provenance and the SBOM of each binary, and creates the GitHub Release in the public
-repository `avw1ein/happyaes` with the four binaries, the four SBOMs and `SHA256SUMS`. There is no macOS
-binary: GitHub's macOS runners are too slow and too scarce.
+repository `avw1ein/happyaes` with the five binaries, the five SBOMs and `SHA256SUMS`.
 
-Every check before the push runs on the local machine (`tools/check_local.sh`); the push of `main` runs
-[build.yml](../../workflows/build.yml) (and `constant-time.yml` and `unicode.yml` when it touches their files),
-which must be green on the release commit before the tag. Everything before the tag is yours to do and
-verify; the tag is the point of no return.
+Every check before the push runs on the local machine (`tools/check_local.sh`). The release commit goes on a
+branch; its push runs [build.yml](../../workflows/build.yml) (and `constant-time.yml` and `unicode.yml` when
+it touches their files), which must pass before the branch is merged into `main`. A run that passes leaves
+a record of the code it tested (`tools/ci_record.sh`), so the push of `main` after the merge skips the jobs
+of the code that passed, and `release.yml` refuses to publish code without that record. Everything before
+the tag is yours to do and verify; the tag is the point of no return.
 
 Pushing, starting and watching runs is the work of the runner monitor, a subagent on a small model
 (Claude Haiku): the runner-driven-development skill
@@ -50,14 +53,16 @@ the owner the commands.
 1. **New program version `X.Y.Z`**, higher than the current `PACKAGE_VERSION` and than every tag
    (`git tag --list 'v*'`).
 2. **Does the release add a file format?** Ask if not stated. If yes, follow the appendix first.
-3. **Source:** the default branch `main`, clean and up to date (`git status`, `git log -1`).
+3. **Source:** a branch `release/X.Y.Z` from the current `origin/main`, or the branch of the last change
+   when it is not merged yet; clean (`git status`, `git log -1`).
 4. **Release notes:** the `## [X.Y.Z] - YYYY-MM-DD` section of `CHANGELOG.md`. Ask what goes in if it is
    not clear from the commits since the last tag.
 5. **Go-ahead for the irreversible part** (section 5). If the request already says to publish, that is it.
 
 ## 2. Pre-flight checks (stop and report on any failure)
 
-- `git status --porcelain` is empty, `main` is checked out, `gh auth status` works.
+- `git status --porcelain` is empty, the release branch is checked out and holds `origin/main`
+  (`git merge-base --is-ancestor origin/main HEAD`), `gh auth status` works.
 - The tag is new: `git fetch origin --tags`, then `git tag -l vX.Y.Z` and `git ls-remote --tags origin vX.Y.Z`
   are both empty.
 - The tools: g++ and clang++, cmake 3.21 or newer, ninja, valgrind (with `valgrind/memcheck.h`),
@@ -79,21 +84,36 @@ the owner the commands.
    `tools/check_local.sh`; it runs every build at once, the interop between the x86-64 and arm64 builds and
    the s390x build among them, and the timing test last). Every build must pass; a skipped part must be one
    that TESTING.md names as skipped on this machine.
-6. Commit only the intended files with a message such as `Release X.Y.Z` and the co-author trailer.
+6. Commit only the intended files, on the branch, with a message such as `Release X.Y.Z` and the co-author
+   trailer. Not on `main`: a release commit there is code that no run has passed, and it costs a whole run
+   of `build.yml` of its own.
 
-## 4. Push the commit, wait for the build workflow, and try the release workflow
+## 4. Push the branch, let it pass, and merge it into main
 
-The brief for the runner monitor, as its `Do:` line, with `build`, then `release (dry run)` as the workflows
-to expect and a time budget of 90 minutes:
+The brief for the runner monitor, as its `Do:` line, with `build` (and `constant-time` and `unicode` when the
+branch changes their files) as the workflows to expect and a time budget of 90 minutes:
 
 ```text
-Push main (git push origin main) and watch the runs that the push starts (build, and constant-time or
-unicode if they start). When all of them have succeeded, start the release workflow on main as a dry run
-(gh workflow run release.yml --ref main) and watch it. When it has succeeded, download its artifacts into
-a new temporary directory and report the file names, the output of `file` for each binary, the banner line
-of the x86-64 Linux binary run without arguments, the result of decrypting hello.haes with each Linux binary
-(the arm64 one under QEMU on a CPU with BTI), the hardening check of each Windows binary, and the SHA-256
-sums of the files:
+Push the branch <branch> (git push origin <branch>) and watch the runs that the push starts (build, and
+constant-time or unicode if they start). When all of them have succeeded, merge the branch into main
+without a merge commit (git push origin <branch>:main; it is refused if main has moved: then report that
+and stop) and watch the runs that this push starts. The jobs of build and constant-time should be skipped
+(the summary of their job gate says that this code passed before); report for each run whether they were.
+```
+
+After the report, bring the local `main` up to date (`git checkout main && git merge --ff-only origin/main`).
+Fix a failure forward with a normal commit on the branch and a new hand-off. Do not tag until `build.yml` has
+passed the code of the release commit.
+
+A release dry run is needed only when `release.yml`, or a build command of the release, changed since the
+last release: the five release builds are in `build.yml` with the same commands. Then the monitor starts it on
+the branch after `build.yml` passed (`gh workflow run release.yml --ref <branch>`, `release (dry run)` as the
+workflow to expect), downloads its artifacts into a new temporary directory and reports the file names, the
+output of `file` for each binary, the banner line of the x86-64 Linux binary, the result of decrypting
+hello.haes with each Linux binary (the arm64 one under QEMU on a CPU with BTI), the hardening check of each
+Windows binary, and the SHA-256 sums of the files:
+
+```text
   chmod +x <dir>/release-*/happyaes-*-linux-x86_64 <dir>/release-*/happyaes-*-linux-arm64
   <x86-64 binary> act=dm in=hello.haes out=<dir>/x.txt key=sample.key
   qemu-aarch64 -cpu max <arm64 binary> act=dm in=hello.haes out=<dir>/a.txt key=sample.key
@@ -102,13 +122,9 @@ sums of the files:
 ```
 
 The arm64 runner's CPU may have no BTI, so a binary that a CPU with BTI stops can pass every test there;
-`qemu-aarch64 -cpu max` enforces BTI. The Windows binaries do not run on the local machine: their tests and
-the interop job of the dry run are what shows that they work.
-
-The dry run does everything but attest and publish, and a failure on one of the four runners (a new compiler
-warning on Ubuntu 22.04 or in MSVC, a runner label that went away, a skip that the local machine does not
-have) is better found before the tag. Fix forward with a normal commit and a new hand-off. Do not tag until
-`build.yml` and the dry run of the release commit have passed.
+`qemu-aarch64 -cpu max` enforces BTI (on the published binary in section 6). The Windows and macOS binaries do not run on the local machine:
+their tests (on macOS also the check of the signature and the hardened runtime) and the jobs `interop` of
+`build.yml` and of the release are what shows that they work.
 
 ## 5. Tag and publish (the irreversible step: this is where the go-ahead is needed)
 
@@ -127,12 +143,14 @@ result of each gh attestation verify, the banner line, and the decryption of hel
 and do nothing else: delete no tag and no release.
 ```
 
-The workflow then: checks that the tagged commit is on `main`, that the tag is `v` + `PACKAGE_VERSION` and
-that `CHANGELOG.md` has a section for the version (`prepare`); builds natively on each runner (`build`):
-Linux with the preset `ci` and `-DHAPPYAES_STATIC=ON`, checking that the binary is static, Windows with
+The workflow then: checks that the tagged commit is on `main`, that `build.yml` passed its code (the record of
+`tools/ci_record.sh`), that the tag is `v` + `PACKAGE_VERSION` and that `CHANGELOG.md` has a section for the
+version (`prepare`); builds natively on each runner (`build`):
+Linux with the preset `ci` and `-DHAPPYAES_STATIC=ON`, checking that the binary is static, macOS with
+the preset `universal` (signed ad hoc with the hardened runtime as part of the build), Windows with
 MSVC (`-DHAPPYAES_WERROR=ON`, with `HAPPYAES_EXPECT_DIT=1` on arm64); runs the whole `ctest`, checks that the
 banner names the version, makes the interop files and the SBOM with `tools/gen_sbom.sh`; opens the interop
-files of all four binaries on each runner (`interop`); attests the build provenance and the SBOM of each
+files of all five binaries on each runner, the macOS binary on an arm64 and an Intel Mac (`interop`); attests the build provenance and the SBOM of each
 binary (`attest`, one job per file, `actions/attest` without and with `sbom-path`); and, when all of that
 succeeded, verifies the attestations, writes `SHA256SUMS` over the binaries and the SBOMs and runs
 `gh release create --verify-tag --notes-file` with the changelog section (`publish`).
@@ -142,9 +160,9 @@ succeeded, verifies the attestations, writes `SHA256SUMS` over the binaries and 
 The runner monitor runs these as part of its brief of section 5; you read the output in its report.
 
 ```sh
-gh release view vX.Y.Z --json url,assets --jq '.url, (.assets[].name)'   # 9 assets: 4 binaries, 4 SBOMs, SHA256SUMS
+gh release view vX.Y.Z --json url,assets --jq '.url, (.assets[].name)'   # 11 assets: 5 binaries, 5 SBOMs, SHA256SUMS
 d=$(mktemp -d) && gh release download vX.Y.Z --dir "$d" && (cd "$d" && sha256sum -c SHA256SUMS)
-for f in linux-x86_64 linux-arm64 windows-x86_64.exe windows-arm64.exe; do
+for f in linux-x86_64 linux-arm64 macos-universal windows-x86_64.exe windows-arm64.exe; do
   gh attestation verify "$d/happyaes-X.Y.Z-$f" --repo avw1ein/happyaes                                              # build provenance
   gh attestation verify "$d/happyaes-X.Y.Z-$f" --repo avw1ein/happyaes --predicate-type https://cyclonedx.org/bom   # SBOM
 done
@@ -154,7 +172,7 @@ chmod +x "$d"/happyaes-X.Y.Z-linux-* && "$d/happyaes-X.Y.Z-linux-x86_64" 2>&1 | 
 qemu-aarch64 -cpu max "$d/happyaes-X.Y.Z-linux-arm64" act=dm in=hello.haes out="$d/hello-arm64.txt" key=sample.key && cmp "$d/hello.txt" "$d/hello-arm64.txt"
 ```
 
-`hello.haes` is in the e-mail style, hence `act=dm`; `qemu-aarch64 -cpu max` enforces BTI. `file` says static-pie for both Linux binaries and PE32+ for both Windows binaries (x86-64 and Aarch64), and each SBOM names its platform and the hash of its binary.
+`hello.haes` is in the e-mail style, hence `act=dm`; `qemu-aarch64 -cpu max` enforces BTI. `file` says static-pie for both Linux binaries, a Mach-O universal binary with x86_64 and arm64 for the macOS binary, and PE32+ for both Windows binaries (x86-64 and Aarch64), and each SBOM names its platform and the hash of its binary.
 `gh attestation` needs gh 2.49 or newer. Clean up the temp directory.
 
 ## 7. When something goes wrong
@@ -162,7 +180,7 @@ qemu-aarch64 -cpu max "$d/happyaes-X.Y.Z-linux-arm64" act=dm in=hello.haes out="
 - **The run fails before the release is created** (the `publish` job creates it; `attest` may already have
   attested files of a release that never appears, which is harmless): nothing is published. If the cause is
   the commit, delete the tag (`git push origin :refs/tags/vX.Y.Z && git tag -d vX.Y.Z`, by a brief for the
-  monitor), fix it with a normal commit and start again at section 3, step 5. A job that no runner took is
+  monitor), fix it with a normal commit on a branch and start again at section 3, step 5. A job that no runner took is
   restarted by the monitor by its rule for runners that do not come.
 - **The release exists** (even a bad one): never move or reuse the tag; users may have the files. Fix the
   notes with `gh release edit vX.Y.Z --notes-file <section>`. A wrong binary gets a new patch release.

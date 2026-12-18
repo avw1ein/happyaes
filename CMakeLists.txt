@@ -9,12 +9,19 @@ project(HappyAES LANGUAGES CXX)
 option(HAPPYAES_BIG_ENDIAN_TEST "Test build for Linux on s390x, a big-endian CPU, under QEMU user mode (the preset s390x): the program, the unit tests and the interop test against a little-endian build only. Not a target of a release" OFF)
 set(HAPPYAES_INTEROP_PEER "" CACHE PATH "With HAPPYAES_BIG_ENDIAN_TEST: the build directory of a little-endian build (build/ci) whose program the interop test exchanges files with")
 
-# Linux or Windows, on x86-64 or arm64. The architecture is asked of the compiler, not of
+# Linux, macOS or Windows, on x86-64 or arm64. The architecture is asked of the compiler, not of
 # CMAKE_SYSTEM_PROCESSOR, which names the machine of the build; an arm64 build on x86-64 is a cross
-# build (the preset arm64).
+# build (the preset arm64). A universal macOS build (the preset universal) compiles every file for
+# both architectures, so it targets both.
 include(CheckCXXSourceCompiles)
-check_cxx_source_compiles("#if !defined(__x86_64__) && !defined(_M_X64)\n#error not x86-64\n#endif\nint main() { return 0; }" HAPPYAES_TARGET_X86_64)
-check_cxx_source_compiles("#if !defined(__aarch64__) && !defined(_M_ARM64)\n#error not arm64\n#endif\nint main() { return 0; }" HAPPYAES_TARGET_ARM64)
+list(LENGTH CMAKE_OSX_ARCHITECTURES happyaes_osx_archs)
+if(APPLE AND happyaes_osx_archs GREATER 1)
+  set(HAPPYAES_TARGET_X86_64 ON)
+  set(HAPPYAES_TARGET_ARM64 ON)
+else()
+  check_cxx_source_compiles("#if !defined(__x86_64__) && !defined(_M_X64)\n#error not x86-64\n#endif\nint main() { return 0; }" HAPPYAES_TARGET_X86_64)
+  check_cxx_source_compiles("#if !defined(__aarch64__) && !defined(_M_ARM64)\n#error not arm64\n#endif\nint main() { return 0; }" HAPPYAES_TARGET_ARM64)
+endif()
 if(HAPPYAES_BIG_ENDIAN_TEST)
   check_cxx_source_compiles("#ifndef __s390x__\n#error not s390x\n#endif\nint main() { return 0; }" HAPPYAES_TARGET_S390X)
   if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR NOT HAPPYAES_TARGET_S390X)
@@ -23,8 +30,8 @@ if(HAPPYAES_BIG_ENDIAN_TEST)
   if(NOT HAPPYAES_INTEROP_PEER)
     message(FATAL_ERROR "HAPPYAES_BIG_ENDIAN_TEST needs HAPPYAES_INTEROP_PEER, the build directory of a little-endian build")
   endif()
-elseif(NOT (CMAKE_SYSTEM_NAME STREQUAL "Linux" OR WIN32) OR NOT (HAPPYAES_TARGET_X86_64 OR HAPPYAES_TARGET_ARM64))
-  message(FATAL_ERROR "HappyAES builds for Linux and Windows on x86-64 and arm64 only")
+elseif(NOT (CMAKE_SYSTEM_NAME STREQUAL "Linux" OR APPLE OR WIN32) OR NOT (HAPPYAES_TARGET_X86_64 OR HAPPYAES_TARGET_ARM64))
+  message(FATAL_ERROR "HappyAES builds for Linux, macOS and Windows on x86-64 and arm64 only")
 endif()
 
 set(CMAKE_CXX_STANDARD 11)
@@ -42,13 +49,15 @@ set(HAPPYAES_OPT_LEVEL "2" CACHE STRING "Optimisation level (-O<level>) of the R
 option(HAPPYAES_TIMING_TESTS "Add the statistical timing test ct_timing (takes seconds and is sensitive to a busy machine)" OFF)
 set(HAPPYAES_TIMING_SCALE "1" CACHE STRING "Sample multiplier of ct_timing; 10 for a long run")
 option(HAPPYAES_STATIC "Linux: link the program statically (a static PIE: no library of the system is needed at run time). The tests that need the dynamic loader (the preloaded residue scan) are left out" OFF)
+option(HAPPYAES_CODESIGN "macOS: sign the program with the hardened runtime and without entitlements (STRUCTURE.md section 12)" ON)
+set(HAPPYAES_CODESIGN_IDENTITY "-" CACHE STRING "macOS: the codesign identity; - is an ad hoc signature, a Developer ID name signs for distribution")
 option(HAPPYAES_SANITIZE "Build with AddressSanitizer and UndefinedBehaviorSanitizer (GCC and Clang)" OFF)
 option(HAPPYAES_HW_AES "Build the AES code for the AES instructions of the CPU (AES-NI on x86-64, the ARMv8 Cryptography Extensions on arm64), which the program uses where the CPU has them; OFF builds the portable bitsliced AES only" ON)
 set(HAPPYAES_REGENERATE_UNICODE "" CACHE PATH
     "Directory with the Unicode data files of the pinned version (tools/fetch_ucd.sh fills it); adds the targets regenerate_unicode and check_unicode and the test unicode_check")
 
-# GCC or Clang on Linux; MSVC on Windows (the release), and MinGW-w64 GCC for the compile check of the
-# Windows code on Linux (the preset mingw-x86_64). -O2 (not -O3), and no -DNDEBUG.
+# GCC or Clang on Linux, Apple clang on macOS; MSVC on Windows (the release), and MinGW-w64 GCC for the
+# compile check of the Windows code on Linux (the preset mingw-x86_64). -O2 (not -O3), and no -DNDEBUG.
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang" AND NOT CMAKE_CXX_SIMULATE_ID STREQUAL "MSVC")
   set(CMAKE_CXX_FLAGS_RELEASE "-O${HAPPYAES_OPT_LEVEL}")
   add_compile_options(-Wall -Wextra)
@@ -70,7 +79,7 @@ else()
   message(FATAL_ERROR "HappyAES builds with GCC or Clang, or with MSVC on Windows")
 endif()
 if(HAPPYAES_STATIC AND NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
-  message(FATAL_ERROR "HAPPYAES_STATIC is for Linux (Windows builds link their runtime statically already)")
+  message(FATAL_ERROR "HAPPYAES_STATIC is for Linux (Windows builds link their runtime statically already; macOS has no static executables)")
 endif()
 if(HAPPYAES_BIG_ENDIAN_TEST)
   set(HAPPYAES_HW_AES OFF CACHE BOOL "" FORCE)
@@ -104,26 +113,37 @@ set(HAPPYAES_CORE_SOURCES
 
 # AES with the instructions of the CPU: one file per architecture, and the compiler flag for those
 # instructions on that file only, so that no other code can come to hold one. Whether it is used is
-# decided when the program runs (cpu_has_aes in the platform layer).
+# decided when the program runs (cpu_has_aes in the platform layer). A universal macOS build gets both
+# files (each is empty for the architecture that is not its own) and the AES-NI flag for the x86-64
+# half only. Microsoft's compiler and Apple clang have the arm64 AES instructions in their baseline.
 if(HAPPYAES_HW_AES)
   if(HAPPYAES_TARGET_X86_64)
     list(APPEND HAPPYAES_CORE_SOURCES src/aes_x86.cpp)
-    if(NOT MSVC)
+    if(APPLE)
+      set_source_files_properties(src/aes_x86.cpp PROPERTIES COMPILE_OPTIONS "-Xarch_x86_64;-maes")
+    elseif(NOT MSVC)
       set_source_files_properties(src/aes_x86.cpp PROPERTIES COMPILE_OPTIONS "-maes")
     endif()
-  elseif(MSVC)
-    list(APPEND HAPPYAES_CORE_SOURCES src/aes_arm.cpp)  # Microsoft's compiler has the instructions in its arm64 baseline
-  else()
+  endif()
+  if(HAPPYAES_TARGET_ARM64)
     list(APPEND HAPPYAES_CORE_SOURCES src/aes_arm.cpp)
-    # The test compiles the intrinsics, not only the flag: GCC before 12 takes +aes as a flag and has
-    # the AES intrinsics of arm_neon.h under +crypto, which makes a call to them an error with +aes.
-    set(CMAKE_REQUIRED_FLAGS "-march=armv8-a+aes")
-    check_cxx_source_compiles("#include <arm_neon.h>\nint main() { uint8x16_t x = vdupq_n_u8(1); x = vaesmcq_u8(vaeseq_u8(x, x)); x = vaesimcq_u8(vaesdq_u8(x, x)); return vgetq_lane_u8(x, 0); }" HAPPYAES_MARCH_AES_COMPILES)
-    unset(CMAKE_REQUIRED_FLAGS)
-    if(HAPPYAES_MARCH_AES_COMPILES)
-      set_source_files_properties(src/aes_arm.cpp PROPERTIES COMPILE_OPTIONS "-march=armv8-a+aes")
-    else()
-      set_source_files_properties(src/aes_arm.cpp PROPERTIES COMPILE_OPTIONS "-march=armv8-a+crypto")
+    if(APPLE)
+      # The intrinsics must compile without a flag; the x86-64 half of a universal build skips the test.
+      check_cxx_source_compiles("#if defined(__aarch64__)\n#include <arm_neon.h>\nint main() { uint8x16_t x = vdupq_n_u8(1); x = vaesmcq_u8(vaeseq_u8(x, x)); x = vaesimcq_u8(vaesdq_u8(x, x)); return vgetq_lane_u8(x, 0); }\n#else\nint main() { return 0; }\n#endif" HAPPYAES_APPLE_AES_COMPILES)
+      if(NOT HAPPYAES_APPLE_AES_COMPILES)
+        message(FATAL_ERROR "Apple clang does not compile the arm64 AES intrinsics without a flag (HAPPYAES_HW_AES=OFF builds the portable AES only)")
+      endif()
+    elseif(NOT MSVC)
+      # The test compiles the intrinsics, not only the flag: GCC before 12 takes +aes as a flag and has
+      # the AES intrinsics of arm_neon.h under +crypto, which makes a call to them an error with +aes.
+      set(CMAKE_REQUIRED_FLAGS "-march=armv8-a+aes")
+      check_cxx_source_compiles("#include <arm_neon.h>\nint main() { uint8x16_t x = vdupq_n_u8(1); x = vaesmcq_u8(vaeseq_u8(x, x)); x = vaesimcq_u8(vaesdq_u8(x, x)); return vgetq_lane_u8(x, 0); }" HAPPYAES_MARCH_AES_COMPILES)
+      unset(CMAKE_REQUIRED_FLAGS)
+      if(HAPPYAES_MARCH_AES_COMPILES)
+        set_source_files_properties(src/aes_arm.cpp PROPERTIES COMPILE_OPTIONS "-march=armv8-a+aes")
+      else()
+        set_source_files_properties(src/aes_arm.cpp PROPERTIES COMPILE_OPTIONS "-march=armv8-a+crypto")
+      endif()
     endif()
   endif()
   set_source_files_properties(src/aes.cpp PROPERTIES COMPILE_DEFINITIONS HAPPYAES_HW_AES)
@@ -148,6 +168,23 @@ if(HAPPYAES_STATIC)
     target_link_libraries(${target} PRIVATE -static-pie)
   endfunction()
   happyaes_make_static(happyaes)
+endif()
+if(APPLE AND HAPPYAES_CODESIGN)
+  find_program(HAPPYAES_CODESIGN_TOOL codesign)
+  if(NOT HAPPYAES_CODESIGN_TOOL)
+    message(FATAL_ERROR "codesign not found (HAPPYAES_CODESIGN=OFF builds without signing)")
+  endif()
+  # The hardened runtime is what refuses a debugger and injected code to a process that is not
+  # signed to allow it; no --entitlements, so no get-task-allow either. An ad hoc signature carries
+  # the flag as well; a real identity adds the secure timestamp that notarization asks for.
+  set(happyaes_sign_args --force --options runtime --sign "${HAPPYAES_CODESIGN_IDENTITY}")
+  if(NOT HAPPYAES_CODESIGN_IDENTITY STREQUAL "-")
+    list(APPEND happyaes_sign_args --timestamp)
+  endif()
+  add_custom_command(TARGET happyaes POST_BUILD
+    COMMAND ${HAPPYAES_CODESIGN_TOOL} ${happyaes_sign_args} $<TARGET_FILE:happyaes>
+    COMMENT "Signing happyaes (hardened runtime)"
+    VERBATIM)
 endif()
 install(TARGETS happyaes RUNTIME DESTINATION bin)
 install(FILES README.md LICENSE LICENSE.Unicode DESTINATION share/doc/happyaes)
@@ -183,9 +220,9 @@ if(HAPPYAES_REGENERATE_UNICODE)
 endif()
 
 # CycloneDX SBOM of the binary just built; it holds the binary's hash, so it is generated, not committed.
-# Linux; on Windows the release workflow calls tools/gen_sbom.sh itself.
+# Linux and macOS; on Windows the release workflow calls tools/gen_sbom.sh itself.
 find_program(HAPPYAES_BASH bash)
-if(HAPPYAES_BASH AND CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT HAPPYAES_BIG_ENDIAN_TEST)
+if(HAPPYAES_BASH AND (CMAKE_SYSTEM_NAME STREQUAL "Linux" OR APPLE) AND NOT HAPPYAES_BIG_ENDIAN_TEST)
   add_custom_target(sbom
     COMMAND ${CMAKE_COMMAND} -DTOOL=${HAPPYAES_BASH} -DCXX=${CMAKE_CXX_COMPILER}
             "-DARGS=${CMAKE_CURRENT_SOURCE_DIR}/tools/gen_sbom.sh$<SEMICOLON>$<TARGET_FILE:happyaes>"
@@ -226,6 +263,7 @@ elseif(HAPPYAES_BUILD_TESTS)
   if(HAPPYAES_HARDEN)
     add_test(NAME hardening
       COMMAND ${CMAKE_COMMAND} -DBINARY=$<TARGET_FILE:happyaes> -DCOMPILER_ID=${CMAKE_CXX_COMPILER_ID} -DSTATIC=${HAPPYAES_STATIC}
+              "-DARCHS=${CMAKE_OSX_ARCHITECTURES}" -DSIGNED=${HAPPYAES_CODESIGN}
               -DBTI=${HAPPYAES_BTI} -DREADELF=${CMAKE_READELF} -DOBJDUMP=${CMAKE_OBJDUMP}
               -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/check_hardening.cmake)
   endif()

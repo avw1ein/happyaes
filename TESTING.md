@@ -1,16 +1,17 @@
-# HappyAES 1.1.1: tests and verification
+# HappyAES 1.2.0: tests and verification
 
 What is tested, how, why each test is built the way it is, and what the tests cannot show. For the
 code layout see [STRUCTURE.md](STRUCTURE.md); for the cryptographic reasoning, [ANALYSIS.md](ANALYSIS.md);
 for what the program promises, [SECURITY.md](SECURITY.md) and the [README](README.md). Everything is built
 and tested on the local machine first: Linux on x86-64 natively, Linux on arm64 and on s390x (big endian) as
 cross builds under QEMU user mode, and the Windows code compiled and linked with MinGW-w64;
-[tools/check_local.sh](tools/check_local.sh) runs all of it at once. Then the GitHub workflows run it on Linux
-and Windows runners of both architectures: [build.yml](.github/workflows/build.yml) on every push,
-[constant-time.yml](.github/workflows/constant-time.yml) and [unicode.yml](.github/workflows/unicode.yml) when
-their files change, and [release.yml](.github/workflows/release.yml), which builds the four release binaries
+[tools/check_local.sh](tools/check_local.sh) runs all of it at once. Then the GitHub workflows run it on Linux,
+macOS and Windows runners of both architectures: [build.yml](.github/workflows/build.yml) on every push of
+code to a branch, [constant-time.yml](.github/workflows/constant-time.yml) and [unicode.yml](.github/workflows/unicode.yml) when
+their files change, and [release.yml](.github/workflows/release.yml), which builds the five release binaries
 natively, runs the whole `ctest` on them and opens the files of each with every other before it publishes
-them (section 7 has the runners). Windows code runs only there. The *Rules* of
+them (section 7 has the runners). Windows and macOS code runs only there; the macOS code is compiled there
+too, since the local machine has no macOS SDK. The *Rules* of
 section 2 are the part to read before changing a test, a platform file or the build.
 
 ## 1. What runs
@@ -21,6 +22,7 @@ cmake --preset ci && cmake --build --preset ci && ctest --preset ci             
 cmake --preset arm64 && cmake --build --preset arm64 && ctest --preset arm64    # Linux arm64: cross build, tests under QEMU
 cmake --preset s390x && cmake --build --preset s390x && ctest --preset s390x    # big endian: after ci, tests under QEMU
 cmake --preset mingw-x86_64 && cmake --build --preset mingw-x86_64              # Windows x86-64: compiled and linked only
+cmake --preset universal && cmake --build --preset universal && ctest --preset universal   # on a Mac: arm64 and x86-64 in one file
 ```
 
 The presets build with Ninja on every thread of the machine. The arm64 preset needs the cross compiler and
@@ -29,7 +31,10 @@ preset sets `QEMU_LD_PREFIX=/usr/aarch64-linux-gnu`. On an arm64 Linux machine t
 tests natively, with everything that x86-64 has. The s390x preset needs `g++-s390x-linux-gnu` and the same
 QEMU, and the `ci` build, whose program it exchanges files with (`HAPPYAES_INTEROP_PEER`). The MinGW preset
 needs `g++-mingw-w64-x86-64`; nothing of it runs here (there is no Wine in the check), so the Windows tests
-run on the runners only. The phrase tests need 2 GiB of free memory and a little more for the rest of the
+run on the runners only. On a Mac the presets `ci` (that Mac's architecture) and `universal` (both, as
+released; `ctest` tests the slice of that Mac) build and test natively, with Apple clang, CMake and Ninja;
+the macOS runners run `universal` on an arm64 and on an Intel Mac, and the sanitizer build of `ci` on the
+arm64 Mac when the code of `constant-time.yml` changes. The phrase tests need 2 GiB of free memory and a little more for the rest of the
 process, since every phrase run takes the 2 GiB of Argon2. The test presets run with `verbose`, so every
 `ok:`, `info:` and `skipped:` line is in the output.
 
@@ -37,12 +42,12 @@ process, since every phrase run takes the 2 GiB of Argon2. The test presets run 
 |---|---|---|
 | `primitives` | [test_primitives.cpp](test/test_primitives.cpp) | Known answers of every algorithm: BLAKE2b and $H'$ (RFC 7693), SHA-256 (the FIPS 180-4 examples: empty, `"abc"`, the two-block message, one million `a`), HMAC-SHA-256 (RFC 4231 test cases 2 and 6), Argon2i and Argon2id (RFC 9106 and the reference implementation's vectors), AES-256 (FIPS 197 appendix C.3, SP 800-38A F.1.5, both directions, both implementations), CRC-32; both AES S-box circuits on all 256 bytes against the S-box computed from its definition; the portable AES code against the AES instructions of the CPU on random keys and blocks, where the build and the CPU have them. For the format: known answers of the keys, one block, the tweaks of blocks 0, 1, 258 and 259 and three blocks in CBC, which come from an independent implementation (section 2); that a phrase gives the keys of a key file with its 32 bytes of Argon2 output; `pad16` and `unpad16`; the container with a key file and with a phrase; error 13 with nothing decrypted for a changed byte, another key, another magic, a cut container, KDF bytes out of range and KDF bytes that encryption does not write (a table of 1 MiB); the cipher with random keys (CBC of 1000 blocks, equal blocks, every key, the tweak per block and between the two blocks of a pair, diffusion both ways); that a changed bit of the key or of the salt changes every derived key; what the destructors of `HappyAesCipher` and `KeyMaterial` leave; a fresh salt and IV for every container and no plaintext left in a sealed buffer. Then the KDF bounds and the two sets of KDF bytes that a file may carry, errors as exceptions, `ct_equal`, the key file parser, the e-mail text, size arithmetic, buffer growth, memory locking, `secret_map`, `scrub_stack`, `decode_text` and the phrase canonical form (also the hash of the Unicode tables), the normaliser of the program against the plain one of the tests ([text_reference.cpp](test/text_reference.cpp)), every Hangul syllable, the UTF-8 of a line of a Windows console (`utf16_to_utf8`) against the plain conversion of the tests, the sort of the normaliser and the bounds of its layout, the longest phrase and the longest line, `available_memory`, and, last, `harden_process` read back from the system (on Windows arm64 also DIT, which must be set with `HAPPYAES_EXPECT_DIT=1`) |
 | `e2e` | [test_e2e.cpp](test/test_e2e.cpp) | The real binary: the fixtures (`hello.haes` and [test/format-1.0.0/](test/format-1.0.0/)), round trips in all four modes with sizes around the block (0 to 5000 bytes), phrase mode, `requirelock` and `HAPPYAES_REQUIRE_LOCK=1` (error 15 or a whole round trip), error 7 under an address-space limit of 1.5 GB, the words and variables that choose the phrase KDF (what is written when nothing asks, what goes before what, which combinations are an error), `phrase` together with `key=`, a file whose KDF bytes are not those that encryption writes, six arguments as the most (a seventh is error 3) and the usage text (no arguments, error 3), wrong keys, a key that differs in its lowest bit, a wrong phrase, tampering, truncation, repeated blocks, a fresh salt, files of another version; key files and e-mail text in other encodings, phrases piped and typed another way, refused phrases, bytes that are not translated, file names outside ASCII, the same file under other spellings and through links, the output through a temporary file (links, a failed run, a run that a signal ends while it writes, a run that is killed when it starts to write) and into a FIFO (the user's own, and one of another user), a message with a file name outside ASCII, the ASCII-and-LF rule for the sources, a phrase typed into a terminal (a pseudo-console on Windows), on Windows what PowerShell 5.1, PowerShell 7 and `cmd.exe` hand to the program (section 4), and the memory residue scan |
-| `hardening` | [check_hardening.cmake](cmake/check_hardening.cmake) | The finished binary carries its build hardening: an ELF PIE, a stack that is not executable, RELRO, BIND_NOW, the stack protector, and the IBT and SHSTK markers (x86-64) or `bti` landing pads and `paciasp` in the code and the BTI marker exactly when a probe linked by the same toolchain gets it, `HAPPYAES_BTI` (arm64: a marker over a C library without BTI stops the program on a CPU with BTI); a static build has no interpreter and needs no library. A Windows binary (PE): ASLR, high-entropy ASLR, DEP and, built with MSVC, control flow guard |
+| `hardening` | [check_hardening.cmake](cmake/check_hardening.cmake) | The finished binary carries its build hardening: an ELF PIE, a stack that is not executable, RELRO, BIND_NOW, the stack protector, and the IBT and SHSTK markers (x86-64) or `bti` landing pads and `paciasp` in the code and the BTI marker exactly when a probe linked by the same toolchain gets it, `HAPPYAES_BTI` (arm64: a marker over a C library without BTI stops the program on a CPU with BTI); a static build has no interpreter and needs no library. A Windows binary (PE): ASLR, high-entropy ASLR, DEP and, built with MSVC, control flow guard. A macOS binary (Mach-O, thin or universal): every architecture position independent and with the stack protector, the architectures that `CMAKE_OSX_ARCHITECTURES` asks for, and a valid signature with the hardened runtime and without `get-task-allow` |
 | `ct_valgrind`, `ct_valgrind_detects_a_leak` | [ct_valgrind.cpp](test/ct_valgrind.cpp) | Native builds, needs `valgrind` and `valgrind/memcheck.h`; label `constant-time`: with secrets marked uninitialised, no branch and no memory address depends on them in AES-256 (key schedule and layer, both directions), SHA-256, HMAC, BLAKE2b, the MAC compare, `hex_digit`, key derivation from a key file and from a phrase through Argon2i, the cipher in CBC mode with its tweaks, padding, what `unseal` does before the plaintext is public, and `seal`; nor on the phrase in its canonical form (`phrase_scan`) and in the UTF-8 of a line of a Windows console (`utf16_to_utf8`); a deliberate leak must be caught (section 5) |
 | `ct_branches` | [ct_branches.sh](tools/ct_branches.sh) | Label `constant-time`: the conditional branches and divisions per function of the binary, as a report (`Aes256` and the code for the AES instructions, the hashes, `ct_equal`, `hex_digit`, `HappyAesCipher`, `pad16`, `derive_keys`, the phrase normaliser); `hex_digit` must have no branch, and no function of the phrase normaliser may hold a division instruction. x86-64 and arm64; a cross build reads the arm64 binary with the objdump of the target |
 | `ct_timing` | [ct_timing.cpp](test/ct_timing.cpp) | Option `-DHAPPYAES_TIMING_TESTS=ON`, label `constant-time`: a dudect-style Welch t-test of the MAC compare, the hex decoder, AES-256 (key schedule and layer, both directions, with the portable code and with the AES instructions), four blocks through the cipher in CBC with its tweaks, the key derivation, HMAC-SHA-256, the canonical form of a phrase, the UTF-8 of a line of a Windows console, and `unseal` of a container whose tag is wrong in the first or in the last byte; a deliberate early-exit compare must be detected. `RUN_SERIAL`: nothing else of its build runs beside it |
 | `unicode_check` | [unicode_conformance.cpp](test/unicode_conformance.cpp) | Option `-DHAPPYAES_REGENERATE_UNICODE=<dir>` after `tools/fetch_ucd.sh <dir>`: the committed tables are what the generator makes of the data files, and the complete `NormalizationTest.txt` passes through the program's own normaliser, with every result equal to that of the plain normaliser of the tests, for the file, for every code point and for 20000 random strings and 20000 random lines |
-| interop | `test_e2e --interop-make/--interop-check` | Files made by each build open with every other build: locally x86-64 and arm64, and s390x and x86-64 (the test `interop` of the preset `s390x`, [interop_test.cmake](cmake/interop_test.cmake)); on the runners Linux and Windows on both architectures (section 6) |
+| interop | `test_e2e --interop-make/--interop-check` | Files made by each build open with every other build: locally x86-64 and arm64, and s390x and x86-64 (the test `interop` of the preset `s390x`, [interop_test.cmake](cmake/interop_test.cmake)); on the runners Linux, macOS and Windows on both architectures (section 6) |
 
 The local check list. Each line is one build in a directory of its own under `build/`; all of them must
 pass before a commit that touches the code, the build or the tests, and before a release. A skipped part
@@ -159,7 +164,8 @@ the arm64 build. Both must still generate before a release.
 
 Question: after the program has ended, does a key, the phrase or the plaintext survive anywhere in its
 memory? [residue_core.cpp](test/residue_core.cpp) searches every writable region of the process that
-`/proc/self/maps` lists at the moment it exits. The marks are XOR-masked in the environment (with 0x5a) and
+`/proc/self/maps` lists at the moment it exits (on macOS every readable and writable region that
+`mach_vm_region` reports, on Windows the committed private memory that `VirtualQuery` reports). The marks are XOR-masked in the environment (with 0x5a) and
 parsed at start-up in a static initialiser, so the scan does not disturb the dead stack and does not find
 its own marks in the environment. It is run after encryption, after decryption and after a failed
 authentication.
@@ -230,7 +236,7 @@ What a scan can and cannot see:
 ## 4. The terminal, PowerShell and cmd tests
 
 `run_on_terminal` in [test_os.h](test/test_os.h) runs the program with a terminal for standard input and
-output, as a person would: on Linux ([test_os_posix.cpp](test/test_os_posix.cpp)) a pseudo-terminal,
+output, as a person would: on Linux and macOS ([test_os_posix.cpp](test/test_os_posix.cpp)) a pseudo-terminal,
 `posix_openpt`, `setsid` plus `TIOCSCTTY` in the child, and typing only once the echo is off
 (`wait_for_echo_off`); on Windows ([test_os_win32.cpp](test/test_os_win32.cpp)) ConPTY
 (`CreatePseudoConsole`, looked up at run time); with a timeout of 90 seconds for a run. `test_e2e`
@@ -244,7 +250,7 @@ output, as a person would: on Linux ([test_os_posix.cpp](test/test_os_posix.cpp)
 - types a phrase that is too short, one of 1001 characters, a phrase whose repetition differs and then a good
   pair, and checks the three messages (`too short`, `too long`, `differ`) and that the file opens with the
   good phrase;
-- types Ctrl+D (Linux) or Ctrl+Z and Enter (Windows) at the prompt: error 10, and no output file.
+- types Ctrl+D (Linux, macOS) or Ctrl+Z and Enter (Windows) at the prompt: error 10, and no output file.
 
 The prompts are matched on their first words (`Enter key phrase`, `Repeat`), and Enter is sent as CR, which
 the terminal turns into LF as a keyboard would.
@@ -337,8 +343,8 @@ know:
   the timing build of section 1 run them as on x86-64. The workflow
   [constant-time.yml](.github/workflows/constant-time.yml) does that on the runners when the code it checks
   changes: `ct_valgrind` and `ct_branches` on Linux x86-64 and arm64 with both compilers at the three levels,
-  and `ct_timing` at scale 10 on Linux and Windows, x86-64 and arm64, each in a job of its own. Windows has
-  only the timing test. Argon2's multiplications (BlaMka, 32 by 32 to 64 bits)
+  and `ct_timing` at scale 10 on Linux, macOS and Windows, x86-64 and arm64, each in a job of its own. macOS
+  and Windows have only the timing test (Valgrind does not run on current macOS). Argon2's multiplications (BlaMka, 32 by 32 to 64 bits)
   are covered by neither test: Valgrind does not see the time of a multiplication, and `ct_timing` does not
   run Argon2.
 
@@ -379,11 +385,13 @@ UTF-8 `$OutputEncoding`, a key file written by PowerShell 7, and the phrase pipe
 `cmd.exe` after `chcp 65001`. A Windows checkout may turn `sample.key` into CR LF: that is a test too.
 
 On the runners. [build.yml](.github/workflows/build.yml) makes the files in each build job and uploads them
-with the binaries, then opens all of them in one job per build: Linux x86-64 and arm64, Windows MSVC on
-x86-64 and arm64, and MinGW, so all 5 x 5 combinations are opened. The MinGW files are made in a `pwsh` step:
+with the binaries, then opens all of them in one job per build: Linux x86-64 and arm64, macOS arm64 and
+Intel (the universal build, which runs its own slice on each; labels `macos-arm64` and `macos-x64`), Windows MSVC on x86-64 and arm64, and MinGW,
+so all 7 x 7 combinations are opened. The MinGW files are made in a `pwsh` step:
 the MSYS2 shell has no PowerShell 7 in its search path. [release.yml](.github/workflows/release.yml) does the
-same with the four release binaries (labels `linux-x86_64`, `linux-arm64`, `windows-x86_64`,
-`windows-arm64`) before anything is attested or published.
+same with the five release binaries (labels `linux-x86_64`, `linux-arm64`, `macos-universal`,
+`windows-x86_64`, `windows-arm64`) before anything is attested or published; the universal macOS binary
+opens every file on `macos-26` and on `macos-15-intel`, so both of its slices do.
 
 Big endian. The preset `s390x` builds the program for s390x and runs, under QEMU, the unit tests and the test
 `interop` ([cmake/interop_test.cmake](cmake/interop_test.cmake)): the s390x build and the `ci` build
@@ -394,8 +402,10 @@ address space of a child, and the residue scan looks for the little-endian form 
 ## 7. Reading and using the local and runner results
 
 Every result is a local one first. The workflows run the tests once more on the runners, with the same
-lines in their logs: [build.yml](.github/workflows/build.yml) on every push, and the release workflow on the
-binaries it publishes. Windows code has runner results only. What to look at:
+lines in their logs: [build.yml](.github/workflows/build.yml) on every push of code to a branch, and the
+release workflow on the binaries it publishes. A run of `build.yml` or `constant-time.yml` for code that
+passed before (the record of [tools/ci_record.sh](tools/ci_record.sh)) has its jobs skipped and no logs to
+read: the logs of the run that passed are those of that code. Windows and macOS code has runner results only. What to look at:
 
 - **The `ok:`, `info:` and `skipped:` lines.** `ctest -V` (the presets do it) keeps them in the output, and
   `ctest --output-on-failure` shows the output of a failed test. A single test runs with
@@ -414,6 +424,7 @@ binaries it publishes. Windows code has runner results only. What to look at:
 | `s390x` under QEMU | `secret_map`, the comparison of the two AES implementations (the build has the portable AES only); only `primitives` and `interop` run |
 | `mingw-x86_64` | nothing runs: the Windows code is compiled and linked, and its hardening is read |
 | Windows runners (MSVC, MinGW) | `secret_map` (Windows has no such mapping), a FIFO as output (no FIFO in the file system), a signal while the output is written (the size of a file cannot be limited) and a kill at that moment (no filter that ends the program there); the symbolic link cases run (the runners allow them), and PowerShell and `cmd.exe` are there; on a machine without them those cases are skipped. The preloaded scan, `ct_valgrind` and `ct_branches` are left out |
+| macOS runners (`universal`; the sanitizer build of `ci` has those of sanitizers as well) | `secret_map` (macOS has no such mapping), error 7 with too little memory (`setrlimit` refuses a limit on the address space below what is mapped already, so no child can be limited), a kill while the output is written (no seccomp filter, and no file without a name); the same file in another case runs on the case-insensitive file system of the runners. The preloaded scan, `ct_valgrind` and `ct_branches` are left out |
 | Linux runners of `build.yml` and the release | those of `ci`, native (and of static for the static builds); the release runners have no Valgrind, so `ct_valgrind` is not built there |
 
 - **The `info:` lines of `primitives`.** Which AES code the program uses on this machine and what one pass
@@ -424,11 +435,12 @@ binaries it publishes. Windows code has runner results only. What to look at:
   CPU with a result, compare the variants on one machine (`ci` against the portable build), and repeat the
   residue test several times after a change near `scrub_stack` (section 3).
 - **Runner labels.** Every label is pinned, never `*-latest` for a build: `ubuntu-24.04`, `ubuntu-24.04-arm`,
-  `windows-2025-vs2026` and `windows-11-arm` for `build.yml`, `constant-time.yml` and `unicode.yml`;
-  `ubuntu-22.04` and `ubuntu-22.04-arm` for the Linux release builds (the glibc that the static binaries
-  carry), with the same two Windows labels. There is no macOS runner: GitHub's macOS runners are too slow and
-  too scarce. The images behind a label are rebuilt weekly with newer tools; a push is what shows such a
-  change. An arm64 job that no runner takes is cancelled by GitHub after 15 to 17 minutes ("not acquired by
+  `macos-26` (arm64), `macos-15-intel`, `windows-2025-vs2026` and `windows-11-arm` for `build.yml` and
+  `constant-time.yml`, `ubuntu-24.04` for `unicode.yml`; `ubuntu-22.04` and `ubuntu-22.04-arm` for the Linux
+  release builds (the glibc that the static binaries carry) and the same static builds in `build.yml`, with
+  the same two macOS and two Windows labels; `ubuntu-latest` for the jobs that build nothing. The macOS
+  runners are slow and scarce, so a run waits longer for them. The images behind a label are rebuilt weekly
+  with newer tools; a push is what shows such a change. An arm64 or macOS job that no runner takes is cancelled by GitHub after 15 to 17 minutes ("not acquired by
   Runner of type hosted"); the runner monitor restarts it (the skill runner-driven-development).
 - **Results under QEMU.** A pass of the `arm64` preset shows that the arm64 code computes the right bytes and
   that the program behaves on arm64 as on x86-64. It shows nothing about the time of anything on a real arm64
@@ -454,18 +466,27 @@ binaries it publishes. Windows code has runner results only. What to look at:
 - the choice of the portable AES on a CPU without the AES instructions: on a machine that has them,
   `cpu_has_aes()` answers yes. The portable code itself is tested everywhere (the unit tests set a key for it
   by hand, and the portable build has no other); what is not shown is the answer of such a CPU;
-- the data-independent timing mode (DIT) on an arm64 Linux CPU: the program switches it on where `HWCAP` says
-  the CPU has it, but no test on Linux reads the bit back, and under QEMU the answer is that of the emulated
-  CPU (on Windows arm64 the hardening check reads it back, section 1);
+- the data-independent timing mode (DIT) on an arm64 Linux CPU or a Mac: the program switches it on where
+  `HWCAP` (Linux) or `hw.optional.arm.FEAT_DIT` (macOS) says the CPU has it, but no test on Linux or macOS
+  reads the bit back, and under QEMU the answer is that of the emulated CPU (on Windows arm64 the hardening check reads it back, section 1);
 - arm64 under emulation: the AES instructions of a real arm64 CPU, the time of anything, Valgrind on arm64,
   the preloaded residue scan, error 7 under an address-space limit and `memfd_secret`. They run on a native arm64
   machine: the arm64 runners of `build.yml` and `constant-time.yml`, or one with the preset `ci` and the
   timing build;
 - what other compilers and other versions make of the masks of the phrase normaliser and of the bitsliced
   AES: Valgrind and the branch report see what g++ and clang++ of the local machine and of the Linux runners
-  make of them; what MSVC makes of them is seen by the timing test on the Windows runners only;
+  make of them; what MSVC and Apple clang make of them is seen by the timing test on the Windows and macOS
+  runners only;
 - the Windows build on the local machine: it is compiled and linked there, and runs on the Windows runners
-  only;
+  only; the macOS build is compiled and run on the macOS runners only;
+- the x86-64 slice of the macOS binary under Rosetta 2 on an Apple silicon Mac: the slices run natively, each
+  on a Mac of its architecture;
+- that `PT_DENY_ATTACH` stops a debugger on macOS: the runners refuse every debugger, so there is nothing to
+  compare with;
+- error 7 on macOS (see the table of section 7), and the macOS estimate of the free memory (free, inactive
+  and purgeable pages) on a loaded Mac;
+- macOS Gatekeeper and notarization on a user's machine: the release binary is signed ad hoc and not
+  notarized;
 - the time of Argon2's multiplications on a CPU whose multiplier is not constant-time (section 5);
 - that hibernation, swap of what could not be locked, or root and a process with `CAP_SYS_PTRACE` leave the
   secrets alone: the hardening is a mitigation, not a boundary ([SECURITY.md](SECURITY.md));

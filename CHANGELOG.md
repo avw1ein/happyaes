@@ -10,6 +10,44 @@ the text of the GitHub Release (the skill make-release, `.github/skills/make-rel
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-18
+
+The file format is unchanged: HappyAES 1.0.0. Files of every system open on every other.
+
+### Added
+
+- **macOS on arm64 and x86-64.** The platform layer has a macOS branch (`__APPLE__` in
+  `platform_posix.cpp`): `memset_s` for wiping, `getentropy` for random bytes, the free, inactive and
+  purgeable pages for the memory check of a phrase, `PT_DENY_ATTACH` against a debugger, and the AES
+  instructions and DIT on Apple silicon where `sysctl` says the CPU has them. The output carries its
+  temporary name from the start, as macOS has no files without a name. The program needs macOS 11 or later.
+- **A signed macOS program.** The build signs the program with the hardened runtime and without
+  entitlements, ad hoc unless `HAPPYAES_CODESIGN_IDENTITY` names a certificate (`HAPPYAES_CODESIGN=OFF`
+  leaves it unsigned); it is compiled with `-fstack-protector-strong` and `_FORTIFY_SOURCE=2`. The
+  `hardening` test reads the Mach-O file: every architecture a PIE with the stack protector, the
+  architectures asked for, a valid signature with the hardened runtime and no `get-task-allow`.
+- **The preset `universal`**: one file for arm64 and x86-64 (deployment target 11.0), with the AES-NI code
+  for the x86-64 half and the code for the ARMv8 AES instructions for the arm64 half.
+- **A release binary for macOS**, `happyaes-X.Y.Z-macos-universal`, signed ad hoc with the hardened runtime
+  and not notarized, with its SBOM and attestations; `tools/gen_sbom.sh` describes a Mach-O file and its
+  libraries.
+- **Workflows on macOS:** `build.yml` builds and tests the preset `universal` on `macos-26` (arm64) and
+  `macos-15-intel` and opens the files of every build on both Macs; `constant-time.yml` runs the timing
+  test on both and the sanitizers on `macos-26`; `release.yml` builds the universal binary on `macos-26` and
+  opens the files of every release binary with it on both Macs.
+
+### Changed
+
+- **One run for one piece of code.** A push that changes only documents (`*.md`, `.github/skills/`,
+  `.claude/`, `LICENSE`) starts no workflow, and a tag starts only `release.yml`. `build.yml`,
+  `constant-time.yml` and `unicode.yml` run on a push of a branch, not on a pull request. `build.yml` and
+  `constant-time.yml` leave a record of the code that passed (`tools/ci_record.sh`) and skip their jobs for
+  that code, as after the merge of a branch that passed. `release.yml` publishes only code that `build.yml`
+  passed.
+- **The release builds in `build.yml`.** The static Linux builds of `build.yml` run on `ubuntu-22.04` and
+  `ubuntu-22.04-arm`, as in the release, so `build.yml` has all five release builds with the commands of
+  `release.yml`.
+
 ## [1.1.1] - 2026-12-13
 
 The file format is unchanged: HappyAES 1.0.0. Files of every system open on every other.
@@ -56,7 +94,7 @@ The file format is unchanged: HappyAES 1.0.0. Files of every system open on ever
   with Ninja. New presets: `s390x`, a big-endian test build under QEMU that runs the unit tests and opens
   files with the x86-64 build, and `mingw-x86_64`, which compiles and links the Windows code with MinGW-w64.
 
-There is no macOS binary and no macOS runner: GitHub's macOS runners are too slow and too scarce.
+There is no macOS binary and no macOS runner.
 
 ## [1.0.1] - 2026-12-12
 

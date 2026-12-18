@@ -12,7 +12,7 @@ HappyAES is a one-person project with no independent review. Expect a reply, not
 
 ## What is supported
 
-Release 1.1.1 and `main`, on Linux and Windows, each on x86-64 and on arm64 (no macOS build). The program reads and writes one file
+Release 1.2.0 and `main`, on Linux, macOS and Windows, each on x86-64 and on arm64. The program reads and writes one file
 format, format 1.0.0 (one AES-256 layer, CBC with a 128-bit tweak per block, HMAC-SHA-256, a
 256-bit key). The format does not change: a change to the bytes of a file or to their meaning is a
 format with a name and magic bytes of its own, announced in the [changelog](CHANGELOG.md), so a
@@ -59,8 +59,8 @@ is HappyAES's own.
   the 2 GiB table and your data usually cannot be, and a hibernation file holds all of RAM. Use
   encrypted swap or an encrypted disk, and do not hibernate while you work with secrets. On Linux, where
   the limit allows 2 GiB, the table is a `memfd_secret` mapping, which is never swapped and blocks
-  hibernation while it exists; Windows has no such mapping, so there the table can be paged out
-  unless it is locked; `requirelock` on the command line, or `HAPPYAES_REQUIRE_LOCK=1`,
+  hibernation while it exists; macOS and Windows have no such mapping, so there the table can be
+  paged out unless it is locked; `requirelock` on the command line, or `HAPPYAES_REQUIRE_LOCK=1`,
   makes the program stop (error 15) when it cannot lock the table.
 - **Timing and cache observation on a shared machine.** AES-256 (the bitsliced code and the AES
   instructions of the CPU), SHA-256 and HMAC, BLAKE2b, the key derivation, the cipher, the
@@ -123,6 +123,12 @@ Named, because the test machines cannot show them (details in [TESTING.md](TESTI
 - the Windows build on the test machine: it is compiled and linked there with MinGW-w64, and its tests
   (the console, PowerShell and `cmd.exe`, the residue scan, the hardening of the process) run on GitHub's
   Windows runners only, x86-64 and arm64;
+- the macOS build on the test machine: it is compiled, signed and tested on GitHub's macOS runners only,
+  Apple silicon and Intel;
+- that `PT_DENY_ATTACH` stops a debugger on macOS: the runners refuse every debugger, so there is
+  nothing to compare with;
+- error 7 on macOS under a memory limit (`setrlimit` refuses a limit on the address space below what is
+  mapped already), and the macOS estimate of the free memory on a loaded Mac;
 - your own terminal emulator and shell profile.
 
 ## Verifying a download
@@ -140,11 +146,12 @@ gh attestation verify happyaes-X.Y.Z-linux-x86_64 --repo avw1ein/happyaes
 gh attestation verify happyaes-X.Y.Z-linux-x86_64 --repo avw1ein/happyaes --predicate-type https://cyclonedx.org/bom
 ```
 
-The same for `happyaes-X.Y.Z-linux-arm64`, `happyaes-X.Y.Z-windows-x86_64.exe` and
-`happyaes-X.Y.Z-windows-arm64.exe`. On Windows without `sha256sum`, PowerShell gives the hash:
+The same for `happyaes-X.Y.Z-linux-arm64`, `happyaes-X.Y.Z-macos-universal`,
+`happyaes-X.Y.Z-windows-x86_64.exe` and `happyaes-X.Y.Z-windows-arm64.exe`. On macOS without
+`sha256sum`, `shasum -a 256 -c SHA256SUMS` does the same. On Windows without `sha256sum`, PowerShell gives the hash:
 `Get-FileHash happyaes-X.Y.Z-windows-x86_64.exe` (compare it with the line in `SHA256SUMS`). The binaries are
-not signed with a key of their own, and the Windows binaries carry no Authenticode signature, so
-SmartScreen may warn about a downloaded copy; the attestations are what ties them to the tagged commit and
+not signed with a key of their own, the Windows binaries carry no Authenticode signature and the macOS
+binary is signed ad hoc and not notarized, so SmartScreen and Gatekeeper may warn about a downloaded copy; the attestations are what ties them to the tagged commit and
 the workflow that built them.
 
 ## Verifying a build
@@ -159,7 +166,8 @@ sha256sum build/ci/happyaes
 The SBOM is CycloneDX 1.5 JSON. It names the binary with its SHA-256, the shared libraries it
 loads (or the archives of the C and C++ runtime of a static build), the Unicode data and the AES
 S-box circuits compiled into it, and the compiler that built it. `--preset arm64` does the same for
-the arm64 build, in `build/arm64/happyaes.cdx.json`. On Windows, in Git Bash:
+the arm64 build, in `build/arm64/happyaes.cdx.json`, and on a Mac `--preset ci` or `--preset universal`
+for the build of that preset (with `shasum -a 256` for the hash). On Windows, in Git Bash:
 `bash tools/gen_sbom.sh build/Release/happyaes.exe > happyaes.cdx.json`, with `SBOM_COMPILER_NAME` and
 `SBOM_COMPILER_VERSION` set to the compiler (MSVC cannot be asked for its version that way). The SHA-256 in the SBOM and the output of
 `sha256sum` name the same file; compare them with the figures of whoever gave you a binary.
@@ -167,7 +175,8 @@ the arm64 build, in `build/arm64/happyaes.cdx.json`. On Windows, in Git Bash:
 ## Supply chain
 
 On Linux HappyAES links no library other than the C and C++ runtime of the system, and with
-`-DHAPPYAES_STATIC=ON` it links that in as well (a static PIE). On Windows the C and C++ runtime of the
+`-DHAPPYAES_STATIC=ON` it links that in as well (a static PIE). On macOS it loads the C and C++ runtime
+of the system (`libSystem`, `libc++`) and nothing else. On Windows the C and C++ runtime of the
 compiler is linked in (MSVC `/MT`, with the Universal C Runtime of the Windows SDK; MinGW `-static`), and the
 program loads only libraries of the system (`kernel32`, `advapi32`, `bcrypt`). Every algorithm is implemented in
 this repository from its published standard: AES-256, SHA-256, HMAC, BLAKE2b, Argon2i, Argon2id and

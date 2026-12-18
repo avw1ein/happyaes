@@ -1,25 +1,67 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Andy van Wezel
 #
-# Builds and tests on every push and pull request, and by hand, on Linux and Windows runners of both
-# architectures, and checks that the files made by each build open with every other build. Nothing is
-# installed beyond Ninja on Linux (when the image lacks it) and MSYS2 for the MinGW job: the program
-# needs a C++ compiler, CMake and the system headers. The runner labels are pinned (TESTING.md
-# section 7); the local checks come first (TESTING.md section 1).
+# Builds and tests on a push of a branch that changes more than documents, and by hand, on Linux, macOS
+# and Windows runners of both architectures, and checks that the files made by each build open with
+# every other build. Among the builds are the five of the release, with the commands of release.yml:
+# the static Linux builds on Ubuntu 22.04, the universal macOS build, and MSVC on Windows.
+#
+# The job gate looks for the record of a passed run for the same code (tools/ci_record.sh: the
+# fingerprint of every file but the documents). If there is one, as after the merge of a branch that
+# passed, every job is skipped; otherwise all of them run, and the job record leaves the record when
+# they all passed. A run started by hand runs everything. A tag starts nothing here (release.yml).
+#
+# Nothing is installed beyond Ninja on Linux and macOS (when the image lacks it) and MSYS2 for the
+# MinGW job: the program needs a C++ compiler, CMake and the system headers. The runner labels are
+# pinned (TESTING.md section 7); the local checks come first (TESTING.md section 1).
 
 name: build
 
 on:
   push:
-  pull_request:
+    branches: ['**']
+    paths-ignore:  # the documents; the same list as in tools/ci_record.sh
+      - '**.md'
+      - '.github/skills/**'
+      - '.claude/**'
+      - 'LICENSE'
   workflow_dispatch:
 
 permissions:
   contents: read
 
+# A newer push of a branch cancels the run of the one before; every run of main runs to its end.
+concurrency:
+  group: build-${{ github.ref == 'refs/heads/main' && github.run_id || github.ref }}
+  cancel-in-progress: true
+
 jobs:
+  gate:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read  # the artifacts of earlier runs
+    outputs:
+      run: ${{ steps.gate.outputs.run }}
+      record: ${{ steps.gate.outputs.record }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "record=$(tools/ci_record.sh name build)" >> "$GITHUB_OUTPUT"
+          if [ "$GITHUB_EVENT_NAME" != workflow_dispatch ] && tools/ci_record.sh passed build; then
+            echo "This code passed build.yml before: the jobs are skipped." >> "$GITHUB_STEP_SUMMARY"
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+
   # Linux x86-64, gcc and clang (the preset ci).
   cmake:
+    needs: gate
+    if: needs.gate.outputs.run == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -59,6 +101,8 @@ jobs:
   # The native arm64 runner: the whole suite, with PAC and BTI landing pads in the code and DIT switched
   # on where the CPU has it (STRUCTURE.md section 12).
   linux-arm64:
+    needs: gate
+    if: needs.gate.outputs.run == 'true'
     runs-on: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -79,14 +123,16 @@ jobs:
             build/ci/happyaes
             build/ci/test_e2e
 
-  # The Linux program as it is released: a static PIE that needs no library of the system. The whole
-  # suite runs on that binary (the preloaded residue scan is left out: it needs the dynamic loader;
-  # the scan binary does the same search).
+  # The Linux program as it is released: a static PIE that needs no library of the system, built as
+  # release.yml builds it, on Ubuntu 22.04. The whole suite runs on that binary (the preloaded residue
+  # scan is left out: it needs the dynamic loader; the scan binary does the same search).
   linux-static:
+    needs: gate
+    if: needs.gate.outputs.run == 'true'
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, ubuntu-24.04-arm]
+        os: [ubuntu-22.04, ubuntu-22.04-arm]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -102,6 +148,8 @@ jobs:
   # Without the code for the AES instructions of the CPU (HAPPYAES_HW_AES=OFF): every runner has those
   # instructions, so this build is where the portable bitsliced AES runs the whole suite.
   portable-aes:
+    needs: gate
+    if: needs.gate.outputs.run == 'true'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -110,9 +158,12 @@ jobs:
       - run: cmake --build --preset ci
       - run: ctest --preset ci --parallel 4
 
-  # AddressSanitizer and UndefinedBehaviorSanitizer. The end-to-end test runs without its residue scan
-  # (a preloaded scanner does not go with the sanitizer's allocator) and without the memory limit.
+  # AddressSanitizer and UndefinedBehaviorSanitizer on Linux (on macOS: constant-time.yml). The
+  # end-to-end test runs without its residue scan (a preloaded scanner does not go with the sanitizer's
+  # allocator) and without the memory limit.
   sanitize:
+    needs: gate
+    if: needs.gate.outputs.run == 'true'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -121,8 +172,47 @@ jobs:
       - run: cmake --build build/sanitize
       - run: ctest --test-dir build/sanitize --output-on-failure -V --parallel 4
 
+  # macOS with Apple clang: the universal binary of the release (the preset universal), on an arm64 and
+  # an Intel Mac. A universal binary runs its own slice on each runner, so both slices run the whole
+  # suite natively; the signature and the hardened runtime are checked by ctest (the test hardening).
+  macos:
+    needs: gate
+    if: needs.gate.outputs.run == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { label: macos-arm64, os: macos-26 }
+          - { label: macos-x64, os: macos-15-intel }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: command -v ninja > /dev/null || brew install ninja
+      - run: cmake --preset universal
+      - run: cmake --build --preset universal
+      - run: ctest --preset universal --parallel 4
+      - name: Architectures and signature
+        run: |
+          lipo -archs build/universal/happyaes
+          codesign -dvv build/universal/happyaes
+          codesign -d --entitlements - build/universal/happyaes
+      - name: Files for the other systems (interop)
+        run: build/universal/test_e2e build/universal/happyaes . --interop-make interop ${{ matrix.label }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: interop-${{ matrix.label }}
+          path: interop
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bin-${{ matrix.label }}
+          path: |
+            build/universal/happyaes
+            build/universal/test_e2e
+
   # Windows with the Microsoft compiler, x86-64 and arm64: the build of the release.
   windows-msvc:
+    needs: gate
+    if: needs.gate.outputs.run == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -152,6 +242,8 @@ jobs:
 
   # Windows with MinGW-w64 GCC (MSYS2 UCRT64): another compiler with other warnings, which users have too.
   windows-mingw:
+    needs: gate
+    if: needs.gate.outputs.run == 'true'
     runs-on: windows-2025-vs2026
     defaults:
       run:
@@ -185,13 +277,15 @@ jobs:
   # phrase and a non-ASCII phrase (also typed another way), and on Windows also made through
   # PowerShell and cmd.exe (TESTING.md section 6).
   interop:
-    needs: [cmake, linux-arm64, windows-msvc, windows-mingw]
+    needs: [cmake, linux-arm64, macos, windows-msvc, windows-mingw]
     strategy:
       fail-fast: false
       matrix:
         include:
           - { label: linux-x64, os: ubuntu-24.04 }
           - { label: linux-arm64, os: ubuntu-24.04-arm }
+          - { label: macos-arm64, os: macos-26 }
+          - { label: macos-x64, os: macos-15-intel }
           - { label: windows-msvc, os: windows-2025-vs2026 }
           - { label: windows-mingw, os: windows-2025-vs2026 }
           - { label: windows-arm64, os: windows-11-arm }
@@ -215,4 +309,20 @@ jobs:
           [ -f "$exe.exe" ] && exe="$exe.exe"
           chmod +x bin/* 2>/dev/null || true
           ls interop
-          bin/test_e2e* "$exe" . --interop-check interop linux-x64,linux-arm64,windows-msvc,windows-mingw,windows-arm64
+          bin/test_e2e* "$exe" . --interop-check interop linux-x64,linux-arm64,macos-arm64,macos-x64,windows-msvc,windows-mingw,windows-arm64
+
+  # Every job passed: the record of this code (tools/ci_record.sh), which a later run for the same code
+  # and release.yml look for.
+  record:
+    needs: [gate, cmake, linux-arm64, linux-static, portable-aes, sanitize, macos, windows-msvc, windows-mingw, interop]
+    if: needs.gate.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          mkdir record
+          printf 'commit %s\nrun %s/%s/actions/runs/%s\n' "$GITHUB_SHA" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" > record/record.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ needs.gate.outputs.record }}
+          path: record
+          retention-days: 90
