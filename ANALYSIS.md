@@ -1,6 +1,6 @@
 # Mathematical analysis of HappyAES 1.2.0
 
-HappyAES writes and reads one file format, HappyAES 1.0.0: one AES-256 layer on a 128-bit block in CBC mode, with a secret tweak for every block (the XEX construction), a random salt and IV for every file, and keys, tweaks and tag from HMAC-SHA-256 under a 256-bit key $K$; a phrase gives $K$ through Argon2. This document says what the format gives an attacker, what each attack on it costs, and why the hash function of the format is SHA-256 (section 5). Everything refers to the code in [src/](src/): the cipher is [src/happyaes_cipher.cpp](src/happyaes_cipher.cpp), the derivation of the keys [src/keys.cpp](src/keys.cpp), the container [src/container.cpp](src/container.cpp) and SHA-256 with HMAC [src/sha256.cpp](src/sha256.cpp). Items marked **(tested)** are checked by a test of the suite (section 14). Classical and quantum attackers are treated side by side: each attack is costed classically first and then in the quantum models of section 2. **An attack is costed in three things, work, data and memory, and only the first of them is a number of operations** (section 2.1). Claims about the cost of an attack are heuristic arguments about a construction that nobody else has reviewed.
+HappyAES writes and reads one file format, HappyAES 1.0.0: one AES-256 layer on a 128-bit block in CBC mode, with a secret tweak for every block (the XEX construction), a random salt and IV for every file, and keys, tweaks and tag from HMAC-SHA-256 under a 256-bit key $K$; a phrase gives $K$ through Argon2. This document says what the format gives an attacker, what each attack on it costs, and why the hash function of the format is SHA-256 (section 5). Everything refers to the code in [src/](src/): the cipher is [src/happyaes_cipher.cpp](src/happyaes_cipher.cpp), the derivation of the keys [src/keys.cpp](src/keys.cpp), the container [src/container.cpp](src/container.cpp) and SHA-256 with HMAC [src/sha256.cpp](src/sha256.cpp). Items marked **(tested)** are checked by a test of the suite (section 14). Classical and quantum attackers are treated side by side: each attack is costed classically first and then in the quantum models of section 2. **An attack is costed in three things, work, data and memory, and only the first of them is a number of operations** (section 2.1). Section 3.1 reduces the confidentiality and the integrity of a file to two assumptions, one on HMAC-SHA-256 and one on AES-256, and to the birthday bound of the 128-bit block within one file. Claims about the cost of an attack are heuristic arguments about a construction that nobody else has reviewed.
 
 ## Contents
 
@@ -8,6 +8,7 @@ HappyAES writes and reads one file format, HappyAES 1.0.0: one AES-256 layer on 
 2. [Attacker models](#2-attacker-models)
     - [2.1 What an attack costs: work, data and memory](#21-what-an-attack-costs-work-data-and-memory)
 3. [The security argument: keys and tweaks from all bits of K](#3-the-security-argument-keys-and-tweaks-from-all-bits-of-k)
+    - [3.1 The reduction](#31-the-reduction)
 4. [Key search](#4-key-search)
 5. [The choice of x: why HMAC-SHA-256](#5-the-choice-of-x-why-hmac-sha-256)
     - [5.1 Requirement 1: a key as long as the AES key](#51-requirement-1-a-key-as-long-as-the-aes-key)
@@ -121,8 +122,8 @@ Three settings are used throughout:
 |---|---|---|
 | guesses of $K$ | 9 SHA-256 compressions each | the attacker's, and he may have any number of them |
 | blocks of a file | about $2^{46.4}$ a year on one core | the key holder's, and it is the only one |
-| $2^{64}$ blocks of one file, 256 EiB, the birthday bound of a 128-bit block (section 7.5) | about $2^{17.6}$ years of one core, some 200 000 years | the key holder's |
-| $2^{128}$ blocks of one file, $2^{132}$ bytes, what a linear distinguisher on AES-256 needs (section 7.3) | about $2^{81.6}$ years of one core | the key holder's |
+| $2^{64}$ blocks of one file, 256 EiB, the birthday bound of a 128-bit block, from where on a count of equal values tells a file from random data (section 7.5) | about $2^{17.6}$ years of one core, some 200 000 years | the key holder's |
+| $2^{128}$ blocks of one file, $2^{132}$ bytes, what a linear distinguisher on AES-256 with one mask needs (section 7.3) | about $2^{81.6}$ years of one core | the key holder's |
 
 The attacker multiplies the first row by the machines he has, and nobody multiplies the others. A file is read into memory as a whole (section 9), so a file of one key holder holds what that machine's RAM holds, many orders of magnitude below $2^{64}$ blocks.
 
@@ -153,20 +154,92 @@ $$c_i = E_k(y_i)\oplus T_i = x_i\oplus F(y_i),\qquad F(y) = E_k(y)\oplus y .$$
 
 The scheme is therefore a one-time pad on $x_i$ whose pad is $F$ at a secret, uniform point that is never used again. All that a file gives an attacker is the list $F(y_0), F(y_1), \dots$ for independent uniform $y_i$ that he does not see. Choosing the plaintext changes nothing, since $y_i$ stays uniform, and there is no decryption oracle, since the tag is checked first.
 
-**2. What that asks of AES.** Confidentiality holds as long as $F(y)$ at a uniform secret $y$ cannot be told from a uniform string. For a mask $\alpha\ne 0$ the bias of $\alpha\cdot F(y)$ is the correlation of the linear approximation $\alpha\cdot y\oplus\alpha\cdot E_k(y)$, the one with the same mask on both sides of AES. The distribution of $F(y)$ is uniform exactly when all of these correlations are zero, so they are the complete leak (section 7.3 gives what they cost an attacker). This is far less than the XEX proof asks of its cipher. That proof needs a strong pseudorandom permutation because a tweak is used for many blocks; here a tweak is used for one. Two extreme cases show the range:
+**2. What that asks of AES.** Confidentiality holds as long as the list $F(y_0), F(y_1), \dots$ at uniform secret points cannot be told from uniform strings. Under the AES key of a file these values are independent draws from one distribution, that of $F(y)$ at a uniform $y$. For a mask $\alpha\ne 0$ the bias of $\alpha\cdot F(y)$ is the correlation of the linear approximation $\alpha\cdot y\oplus\alpha\cdot E_k(y)$, the one with the same mask on both sides of AES. The distribution of $F(y)$ is uniform exactly when all of these correlations are zero, so they are the complete leak. With a random permutation in the place of $E_k$ they are not zero. One of them takes about $2^{128}$ blocks of one file to see (section 7.3). All of them together show as equal values of $F$ at twice the rate of uniform strings, which takes a few times $2^{64}$ blocks of one file to see (section 7.5). For a file of $n$ blocks, an attacker's advantage is at most that against HMAC-SHA-256 under $K$ with four queries, plus that against HMAC-SHA-256 under the tweak key with $\lceil n/2\rceil$ queries and under the MAC key with one, plus that against AES-256 as a permutation seen at $n$ random inputs, plus $n(n-1)/2^{128}$; section 3.1 has the bound for any number of files, with its derivation. This is far less than the XEX proof asks of its cipher. That proof needs a strong pseudorandom permutation because a tweak is used for many blocks; here a tweak is used for one, and AES runs in the forward direction at inputs that nobody chooses. Two extreme cases show the range:
 
 - With $E_k = \mathrm{id}$, $F = 0$ and the scheme outputs $x_i$ in clear. The cipher is necessary.
 - With $E_k$ a fixed public linear map for which $E_k\oplus\mathrm{id}$ is invertible, $F(y)$ is exactly uniform and the scheme is perfectly secret in this model, although such a map is no cipher at all.
 
-Under the PRF assumption AES is therefore not what an attacker has to break. It has to keep the tweak from cancelling, and to keep the tweaks out of sight (section 7.1). The confidentiality of the deployed scheme is carried by the tweak, that is by HMAC-SHA-256.
+Under the PRF assumption AES is therefore not the first thing an attacker has to break. It has to keep the tweak from cancelling, to give values of $F$ that cannot be told from uniform strings, and to keep the tweaks out of sight (section 7.1). The confidentiality of the deployed scheme is carried by the tweak, that is by HMAC-SHA-256, as long as AES-256 at random inputs cannot be told from a random permutation and a file stays well below $2^{64}$ blocks (section 3.1).
 
 **3. Key search.** The only secret behind $k$, $K_{tw}$, $K_{mac}$, $\lambda$ and every $T_i$ is $K$, and under the PRF assumption no output helps to find another output or a part of $K$. So **there is no partial-key test**: no guess of fewer than 256 bits can be confirmed or refuted, which leaves brute force over $K$ at about $2^{256}$, or Grover over $K$ for a quantum attacker (section 4). The AES key on its own cannot be searched, because no input or output of AES is ever seen (section 7.1). The cheapest test of a guess does not run the cipher at all: derive the MAC key and check the tag.
 
 **What the argument rests on.**
 
 - **The PRF assumption.** The generic attacks on HMAC-SHA-256 are a search over its 256-bit key and collisions in its 256-bit chaining state, which need about $2^{128}$ queries under one key. A file of $n$ blocks makes four queries under $K$, $\lceil n/2\rceil$ under its tweak key and one under its MAC key. Section 6 lists the published attacks on HMAC-SHA-256 and what each of them needs.
+- **AES-256 at random inputs.** That AES-256 under a uniform key cannot be told from a random permutation by its values at uniform inputs that nobody chooses, in the forward direction. Section 11 says what is published about AES-256: under one key no attack on its 14 rounds gains more than a factor of four on the key search, and the one that gains it needs chosen texts.
+- **The 128-bit block.** Two blocks of a file have equal inputs of AES with probability $2^{-128}$, and equal values of $F$ with probability $2^{-127}$. A file of a few times $2^{64}$ blocks with known plaintext can be told from random data by a count of these values (section 7.5).
 - **One use per tweak.** The tweak depends on the salt and on the block index. The salt has 128 bits, so two files made with one key file share a salt with probability $2^{-128}$ per pair, and about $2^{64}$ files are needed before one such pair is expected. What a shared salt gives is in section 7.4.
 - **AES-256 behind the tweak.** If a tweak were ever used twice, the blocks concerned would still be protected by AES-256 under one key, its standard use (section 7.4).
+
+### 3.1 The reduction
+
+This section states the argument of section 3 as a bound on the advantage of an attacker and derives it. It is for a key file: $K$ is 256 uniform bits, and the salt, the IV and the padding of every file come from a generator whose output is uniform.
+
+**The two assumptions as advantages.**
+
+- *HMAC-SHA-256 as a PRF.* A distinguisher puts up to $Q$ messages to a function and answers 0 or 1. $\mathrm{Adv}^{\mathrm{H}}(Q, t)$ is the largest difference, over the distinguishers that run in time $t$, between the probability of the answer 1 when the function is HMAC-SHA-256 under a uniform key of 256 bits and that probability when it is a random function from messages to 256 bits.
+- *AES-256 as a permutation at random inputs.* A distinguisher gets up to $Q$ pairs $(y, P(y))$ of a permutation $P$ of the 128-bit blocks, at inputs $y$ that are uniform, independent and not of its choice, and answers 0 or 1. $\mathrm{Adv}^{\mathrm{E}}(Q, t)$ is the largest difference, over the distinguishers that run in time $t$, between the probability of the answer 1 when $P$ is AES-256 under a uniform key and that probability when $P$ is a random permutation. A distinguisher that may choose its $Q$ inputs can draw them, so $\mathrm{Adv}^{\mathrm{E}}(Q, t)$ is at most the advantage against AES-256 as a pseudorandom permutation with $Q$ chosen inputs and no query to the inverse (section 11.4).
+
+**The attacker.** $A$ runs in time $t$ and has two kinds of queries. It chooses each of them after the answers to those before it, and at the end it answers 0 or 1.
+
+| Query | $A$ gives | $A$ gets | Number |
+|---|---|---|---|
+| Encryption | a message | a file | $q$ files, with $\sigma$ blocks in all and at most $n$ blocks in one file |
+| Decryption | a file that no encryption query returned | the message, or the error | $q_d$ files |
+
+**The two worlds.** In the real world `seal` and `unseal` answer under $K$. In the ideal world an encryption query for a message of $b$ bytes gets a header as `seal` writes it, with a fresh salt and IV, and after it $16(\lfloor b/16\rfloor + 3)$ uniform bytes in the place of the blocks and the tag; every decryption query gets the error. $\mathrm{Adv}(A)$ is the probability that $A$ answers 1 in the real world minus that probability in the ideal world.
+
+A small $\mathrm{Adv}(A)$ is two properties at once:
+
+- **Confidentiality.** The files show the number of blocks of a message and nothing else of it, to an attacker who chooses messages and submits files.
+- **Integrity.** No file that `seal` did not make is accepted.
+
+The two properties, and the order of this format, encryption and then a MAC over the ciphertext, are the subject of [Bellare and Namprempre](#ref-bellare-namprempre-2000), known here by its bibliographic record. The derivation below uses no result of that paper.
+
+**The bound.** With $t'$ for $t$ and the time to answer the queries of $A$, that is to encrypt the $\sigma$ blocks and to compute the tags of the files submitted:
+
+$$\mathrm{Adv}(A)\;\le\;\mathrm{Adv}^{\mathrm{H}}\big(4(q+q_d),\,t'\big) + (q+q_d)\,\mathrm{Adv}^{\mathrm{H}}\big(1+q_d,\,t'\big) + \frac{q_d}{2^{256}} + q\,\mathrm{Adv}^{\mathrm{H}}\big(\lceil n/2\rceil,\,t'\big) + q\,\mathrm{Adv}^{\mathrm{E}}(n,\,t') + \frac{\sigma\,(n-1)}{2^{128}} + \frac{q(q-1)}{2\,(2^{128}-1)} .$$
+
+**The derivation.** Seven worlds lead from the real one, world 0, to the ideal one, world 6. Each step replaces one thing, and its cost is one term of the bound:
+
+| Step | What is replaced | By what | Cost |
+|---|---|---|---|
+| 1 | HMAC-SHA-256 under $K$ | a random function $\rho$ | $\mathrm{Adv}^{\mathrm{H}}(4(q+q_d), t')$ |
+| 2 | HMAC-SHA-256 under the MAC key of every salt | a random function $\mu_s$ for every salt $s$ | $(q+q_d)\,\mathrm{Adv}^{\mathrm{H}}(1+q_d, t')$ |
+| 3 | the answer to every decryption query | the error | $q_d/2^{256}$ |
+| 4 | HMAC-SHA-256 under the tweak key of every file | a random function for every file | $q\,\mathrm{Adv}^{\mathrm{H}}(\lceil n/2\rceil, t')$ |
+| 5 | AES-256 under the AES key of every file | a random permutation $\pi$ for every file | $q\,\mathrm{Adv}^{\mathrm{E}}(n, t')$ |
+| 6 | the value $\pi(y_i)\oplus y_i$ of every block | 128 uniform bits | $\sigma(n-1)/2^{128}$ |
+| all | the runs in which two files draw one salt | left out | $q(q-1)/(2\,(2^{128}-1))$ |
+
+- **A salt drawn twice.** Let $S$ be the event that two of the $q$ encryption queries draw the same salt. `seal` draws a salt from the generator, among the $2^{128}-1$ values that are not all zero, and the salt depends on nothing else. So in every world $S$ has the same probability, at most $q(q-1)/2$ pairs times $1/(2^{128}-1)$. Let $P_i$ be the probability that in world $i$ the attacker answers 1 and $S$ does not happen. The probability of the answer 1 is at most $P_0 + \Pr[S]$ in world 0 and at least $P_6$ in world 6, so $\mathrm{Adv}(A)\le (P_0 - P_6) + \Pr[S]$, and step $i$ bounds $P_{i-1} - P_i$. Every distinguisher below runs $A$ once, answers its queries, and answers 1 when $A$ does and $S$ has not happened.
+- **Step 1: the keys of a file.** The distinguisher answers the queries by the code of `seal` and `unseal`, with the function it is given in the place of HMAC-SHA-256 under $K$. A file takes four messages, the labels `aes`, `tweak`, `mac` and `pad`, each with the salt of the file: at most $4(q+q_d)$ in all. With HMAC-SHA-256 under $K$ this is world 0 and with a random function world 1, so $P_0 - P_1\le \mathrm{Adv}^{\mathrm{H}}(4(q+q_d), t')$. The four messages of a salt differ from each other and from those of every other salt: the message of `tweak` has 36 bytes, and those of `aes`, `mac` and `pad` have 34 and differ in the word before the salt ([src/keys.cpp](src/keys.cpp), `derive_keys`). In world 1 the AES key, the tweak key, the MAC key and the mask of a salt are therefore uniform, and independent of each other and of those of every other salt.
+- **Step 2: the MAC keys.** At most $q+q_d$ salts occur, in the files made and in the files submitted. Without $S$ the MAC key of a salt makes one tag, and it checks at most $q_d$ submitted files: at most $1+q_d$ messages. The functions are replaced one salt at a time, in the order in which the salts occur. The distinguisher for a salt uses random functions for the salts before it, the function it is given for this salt, and HMAC-SHA-256 under keys that it draws for the salts after it. Each of the at most $q+q_d$ replacements costs at most $\mathrm{Adv}^{\mathrm{H}}(1+q_d, t')$.
+- **Step 3: no submitted file is accepted.** The body of a file is the file without its tag: the header, which holds the salt $s$, and the blocks. In world 2 the tag of a body $x$ is $\mu_s(x)$, and `unseal` compares the tag before it decrypts ([src/container.cpp](src/container.cpp)), so a submitted file whose tag is not that of its body gets the error and nothing else. Take a submitted file with the body $x$ and the tag $\tau$. If an encryption query has returned the body $x$, it returned it with the tag $\mu_s(x)$, and $\tau$ is another value, since the file is none that was returned: the answer is the error. If not, nothing that $A$ has seen in world 3 before this query depends on $\mu_s(x)$, so $\tau$ is that value with probability $2^{-256}$. Worlds 2 and 3 run alike until a submitted file carries the tag of its body, which in world 3 happens to one of the $q_d$ files with probability at most $q_d/2^{256}$.
+- **Step 4: the tweak keys.** From world 3 on, a submitted file meets no key. The tweak keys that are used are those of the $q$ files made, whose salts differ without $S$. A file puts the numbers of its pairs of blocks to HMAC-SHA-256 under its tweak key, with the label `block`: at most $\lceil n/2\rceil$ messages, which differ as the numbers do. The functions are replaced one file at a time, as in step 2, each at a cost of at most $\mathrm{Adv}^{\mathrm{H}}(\lceil n/2\rceil, t')$. In world 4 every output is 256 uniform bits and its two halves are the tweaks of two blocks, so the tweak of every block of every file is uniform and independent of every other tweak and of every key.
+- **Step 5: the AES keys.** In world 4 the tweak $T_i$ of a block is uniform, used for this block only, and independent of the chained input $x_i = m_i\oplus c_{i-1}$, which is made from the message, the IV and the blocks before. So $y_i = x_i\oplus T_i$ is uniform and independent of $x_i$ and of everything made before it, whatever message $A$ chose, and $c_i = E_k(y_i)\oplus T_i = x_i\oplus y_i\oplus E_k(y_i)$. A file is therefore made alike by drawing a uniform $y_i$ for every block and computing $c_i$ from $x_i$, $y_i$ and $E_k(y_i)$, without a tweak. No file is decrypted, so AES runs in the forward direction only, under the AES keys of the $q$ files made, which without $S$ are uniform and independent. The permutations are replaced one file at a time. The distinguisher for a file uses random permutations for the files before it and AES-256 under keys that it draws for the files after it. For this file it takes a pair $(y_i, P(y_i))$ for every block, at most $n$ of them, and computes $c_i = x_i\oplus y_i\oplus P(y_i)$. Each replacement costs at most $\mathrm{Adv}^{\mathrm{E}}(n, t')$.
+- **Step 6: the blocks.** In world 5 a block is $c_i = x_i\oplus v_i$ with $v_i = \pi(y_i)\oplus y_i$, and $\pi$ can be drawn value by value: at an input that the file has not had, it takes a uniform value among those it has not taken. In world 6, $v_i$ is 128 uniform bits. For every block draw a uniform $y_i$ and a uniform $z_i$. World 6 takes $v_i = z_i\oplus y_i$, which is uniform and independent of everything before it. World 5 takes $\pi(y_i) = z_i$, and so the same $v_i$, unless $y_i$ is the input of an earlier block of the file or $z_i$ is the value of $\pi$ at one. The two worlds run alike until one of these two happens. For the block with the number $i$ of a file each of them has a probability of at most $i/2^{128}$, which for a file of $n_f$ blocks adds up to at most $n_f(n_f-1)/2^{128}$, and for all files to at most $\sigma(n-1)/2^{128}$.
+- **World 6 is the ideal world.** A block is $c_i = m_i\oplus c_{i-1}\oplus v_i$ with 128 uniform bits $v_i$ that are used for nothing else, so it is uniform whatever the message, the padding, the mask, the IV and the blocks before it are. The tag of a file is the value of $\mu_s$ at one message, for a salt that no other file has, so it is uniform and independent of everything else. Every decryption query gets the error.
+
+**What the bound says.**
+
+- **An attacker on the format is an attacker on one of the two primitives.** Four of the seven terms are advantages against HMAC-SHA-256 as a PRF and against AES-256 at random inputs. The reduction does not say how large they are: that is the subject of sections 6 and 11.
+- **Three terms are numbers.** A guessed tag, $q_d/2^{256}$. A salt drawn twice, about $q^2/2^{129}$: $2^{-65}$ for $2^{32}$ files (section 7.4). Equal values within a file, at most $n^2/2^{128}$ for a file of $n$ blocks: $2^{-64}$ for a file of $2^{32}$ blocks, 64 GiB.
+- **The term of the blocks is the birthday bound of the 128-bit block, and an attack reaches half of it.** With known plaintext, $v_i = m_i\oplus c_{i-1}\oplus c_i$ is visible. Two blocks of a file have equal values with probability $2^{-127}$, twice that of two uniform strings, and a count of the equal values has an advantage of about $n^2/2^{129}$ for a file of $n$ blocks, as long as $n$ is well below $2^{64}$ (section 7.5). The term comes from the mode and from the length of the block and not from AES-256: it stands with a random permutation in its place.
+- **Integrity does not rest on AES.** Steps 1 to 3 are the integrity of a file. AES is not in them, and neither is the number of blocks of a file. A salt drawn twice leaves them standing, with two tags under one MAC key and $2+q_d$ messages in the place of $1+q_d$.
+- **AES forward, at inputs that nobody chooses.** Step 5 puts no chosen input to AES and no query to its inverse: the tweak makes every input uniform whatever the message is, and from world 3 on nothing is decrypted. The standard use of AES-256 asks more of it, a pseudorandom permutation at chosen inputs, and the XEX proof asks for one in both directions (section 3).
+- **Hiding its input is not asked of AES.** The bound asks of AES-256 that its values at random inputs look like those of a random permutation. That $y\mapsto E_k(y)\oplus y$ cannot be inverted, which keeps the tweaks out of sight (sections 7.1 and 11.4), is not in the bound: under the PRF assumption a tweak that became known would show nothing of another tweak or of a key.
+- **The factors $q$ and $q+q_d$.** A replacement of one key at a time costs the advantage against one key, times the number of keys. If the search for a key is the best attack on each key, with an advantage of about $t/2^{256}$ for the work $t$, the four terms come to about $(3q + q_d)\,t/2^{256}$. For $2^{32}$ files that reaches 1 at a work of about $2^{222}$, where the count of section 4 has $2^{256}$. The difference is the search for one of many keys at once. In this format a guess of a MAC key is tested on one file at a time, because the message that is tagged holds the salt of its file, and the AES key and the tweak key of a file cannot be tested on their own (section 7.1); that count is not part of the reduction.
+- **A quantum computer with classical queries (Q1).** Every distinguisher runs $A$ once, from start to end, and answers classical queries, and the three numbers hold for any attacker. The bound therefore holds for an attacker with a quantum computer, with $\mathrm{Adv}^{\mathrm{H}}$ and $\mathrm{Adv}^{\mathrm{E}}$ taken over distinguishers with a quantum computer and classical queries.
+
+**What the bound does not cover.**
+
+- **A phrase.** There $K$ is an output of Argon2 over the phrase and the salt, and it is unknown as far as the phrase is. A bound for that mode needs a model of Argon2 and a count of the guesses of the phrase (section 10).
+- **More than one key file.** The bound is for one $K$.
+- **A file of $2^{64}$ blocks or more.** There the term of the blocks is 1 or more, and the bound says nothing (section 7.5).
+- **Superposition queries (Q2)** (sections 7.6 and 7.7).
+- **What is outside the two worlds.** A generator whose output is not uniform, side channels (section 9), and an implementation that does not compute what section 1 says.
+- **Review.** Nobody else has checked the derivation.
 
 ## 4. Key search
 
@@ -337,20 +410,27 @@ That is all. The consequences, each with its three costs:
 
 ### 7.2 Why the tweak closes the door to structural attacks
 
-Differential cryptanalysis, slide attacks and the other structural attacks compare texts under the **same** permutation with a known input difference. Here block $i$ is encrypted by $E_i$ and block $j$ by $E_j$; relative to $E_k$ their inputs differ by $\Delta u\oplus T_i\oplus T_j$ and their outputs by $\Delta c\oplus T_i\oplus T_j$, where $T_i\oplus T_j$ is an unknown PRF output. The attacker therefore knows neither the input nor the output difference of AES for any two blocks, in this file or in any other file, because the salt enters the tweak key and the AES key. There is no pair to analyse. The same holds for any attack that needs a repeated input of AES across blocks, and it holds in Q2 as well: a superposition query to the encryption carries a fresh salt and IV, so even such a query reaches a family $\{E_i\}$ under a fresh AES key that is never queried again.
+Differential cryptanalysis, slide attacks and the other structural attacks compare texts under the **same** permutation with a known input difference. Here block $i$ is encrypted by $E_i$ and block $j$ by $E_j$; relative to $E_k$ their inputs differ by $\Delta u\oplus T_i\oplus T_j$ and their outputs by $\Delta c\oplus T_i\oplus T_j$, where $T_i\oplus T_j$ is an unknown PRF output. The attacker therefore knows neither the input nor the output difference of AES for any two blocks, in this file or in any other file, because the salt enters the tweak key and the AES key. There is no pair to analyse. An attack that needs an input of AES to come twice cannot ask for one: within a file two blocks have the same input by chance, at the rate of random 128-bit values, and what that shows is in section 7.5. This holds in Q2 as well: a superposition query to the encryption carries a fresh salt and IV, so even such a query reaches a family $\{E_i\}$ under a fresh AES key that is never queried again.
 
-Linear cryptanalysis is the one exception: an approximation with the same mask on both sides passes through the tweak (section 7.3).
+Linear cryptanalysis is the one exception: an approximation with the same mask on both sides passes through the tweak (section 7.3), and all of these approximations together are the count of equal values of section 7.5.
 
 This depends on the salt and the IV being fresh for every encryption, which [src/container.cpp](src/container.cpp) enforces: both are drawn inside `seal` from the system random generator, no interface accepts them from a caller, and an all-zero value or a failure of the generator stops the program with error 14. The tweak alone would not prevent a repeat across files, since a constant XOR is transparent to differences; the randomisation does.
 
 | Attack on AES through the tweak | Work | Data | Memory |
 |---|---|---|---|
 | Differential, slide, integral, biclique | — | pairs or structures of texts of one instance with known differences; the format gives one text per instance and no known difference | — |
-| Equal-mask linear distinguisher (section 7.3) | a count over the data | about $2^{128}$ known blocks under one AES key, that is in one file: $2^{132}$ bytes | a few counters: the data is counted as it comes |
+| Equal-mask linear distinguisher with one mask (section 7.3) | a count over the data | about $2^{128}$ known blocks under one AES key, that is in one file: $2^{132}$ bytes | a few counters: the data is counted as it comes |
+| All equal masks together: the count of equal values of $m_i\oplus c_{i-1}\oplus c_i$ (section 7.5) | a sort of the values | a few times $2^{64}$ known blocks under one AES key, that is in one file: 256 EiB and more | the values: the data, kept |
 
 ### 7.3 The cipher layer
 
-**The leak is the equal-mask correlations of AES-256.** For a mask $\alpha$, $\alpha\cdot F(y_i)$ is biased by the correlation $c_\alpha$ of $\alpha\cdot y\oplus\alpha\cdot E_k(y)$ (section 3). If AES-256 under the key of a file behaves as a random permutation, the expected square of such a correlation is about $2^{-128}$, so a typical $|c_\alpha|$ is about $2^{-64}$. To see a correlation $c$ takes about $c^{-2}$ samples: **$2^{128}$ known blocks under one AES key, and the AES key of a file encrypts that one file.** The design of AES puts every linear trail over four rounds below a correlation of $2^{-75}$ (section 11.2), so no single trail through the fourteen rounds comes near $2^{-64}$. Even with the data, the result would be a distinguisher on one file, not a key and not a plaintext.
+**The leak is the equal-mask correlations of AES-256.** For a mask $\alpha$, $\alpha\cdot F(y_i)$ is biased by the correlation $c_\alpha$ of $\alpha\cdot y\oplus\alpha\cdot E_k(y)$ (section 3). If AES-256 under the key of a file behaves as a random permutation, the expected square of such a correlation is about $2^{-128}$, so a typical $|c_\alpha|$ is about $2^{-64}$. To see one correlation $c$ takes about $c^{-2}$ samples: **$2^{128}$ known blocks under one AES key, and the AES key of a file encrypts that one file.** The design of AES puts every linear trail over four rounds below a correlation of $2^{-75}$ (section 11.2), so no single trail through the fourteen rounds comes near $2^{-64}$.
+
+**All masks together take a few times $2^{64}$ blocks.** Two blocks of a file have equal values of $F$ with probability
+
+$$\Pr\big[F(y_i) = F(y_j)\big] = \frac{1}{2^{128}}\Big(1 + \sum_{\alpha\ne 0} c_\alpha^2\Big).$$
+
+For a random permutation the $2^{128}-1$ squares add up to 1 on average, so the probability is $2^{-127}$, twice that of two uniform strings. A count of the equal values measures that sum, and it tells a file from random data with **a few times $2^{64}$ known blocks of one file** (section 7.5). With either count the result is a distinguisher on one file, and no key.
 
 **Without the tweak, AES-256 remains.** Should the tweak ever fail, through a repeated salt (section 7.4) or through a fault in an implementation that drops it, the blocks concerned are protected by AES-256 as it is normally used:
 
@@ -369,9 +449,28 @@ If it happened, the two files would share every key and every tweak, and their I
 
 ### 7.5 Equal AES inputs within one file
 
-Within one file all blocks go through one AES key. Two blocks have equal inputs of AES, $y_i = y_j$, at the rate of random 128-bit values: **an even chance needs about $2^{64}$ blocks, 256 EiB, in one file**, and a file is read into RAM as a whole. Even then the attacker cannot see it, because the tweaks are secret: $y_i = y_j$ means $x_i\oplus x_j = T_i\oplus T_j$, with an unknown right-hand side.
+Within one file all blocks go through one AES key. Two blocks have equal inputs of AES, $y_i = y_j$, at the rate of random 128-bit values, $2^{-128}$ for a pair: **an even chance needs about $2^{64}$ blocks, 256 EiB, in one file**, and a file is read into RAM as a whole.
 
-The same holds for equal ciphertext blocks. In plain CBC, $c_i = c_j$ shows $m_i\oplus m_j = c_{i-1}\oplus c_{j-1}$ (the Sweet32 attack on 64-bit blocks, [Bhargavan and Leurent](#ref-bhargavan-leurent-2016)). Here $c_i = c_j$ needs about $2^{64}$ blocks for an even chance, and the tweak turns the leak into $m_i\oplus m_j = c_{i-1}\oplus c_{j-1}\oplus T_i\oplus T_j$, with an unknown right-hand side. **Work**: a sort of the blocks. **Data**: $2^{64}$ blocks of one file. **Memory**: those blocks, 256 EiB. **Result**: an equation in unknown tweaks.
+**What equal inputs show.** With $y_i = y_j$ the values $F(y_i)$ and $F(y_j)$ are equal, and $F(y_i) = m_i\oplus c_{i-1}\oplus c_i$ is what known plaintext shows of a block (section 7.1). Equal inputs therefore show as equal values of $m_i\oplus c_{i-1}\oplus c_i$. Two different inputs give equal values as well, when $E_k(y_i)\oplus E_k(y_j) = y_i\oplus y_j$, which for a random permutation in the place of $E_k$ has the probability $1/(2^{128}-1)$. Together two blocks have equal values with probability $2^{-127}$, twice the $2^{-128}$ of two uniform strings, and one half of the equal pairs comes from equal inputs.
+
+**A file told from random data.** Among the $n$ blocks of a file about $n^2/2^{128}$ pairs with equal values are expected, and among $n$ uniform strings $n^2/2^{129}$. A count of the equal pairs tells the one from the other:
+
+| Blocks of one file | Size | Equal pairs expected in a file | In uniform strings | Advantage of the count |
+|---|---|---|---|---|
+| $2^{64}$ | 256 EiB | 1 | 0.5 | 0.24 |
+| $2^{65}$ | 512 EiB | 4 | 2 | 0.44 |
+| $2^{66}$ | 1 ZiB | 16 | 8 | 0.76 |
+| $2^{67}$ | 2 ZiB | 64 | 32 | 0.98 |
+
+**Work**: a sort of the values. **Data**: a few times $2^{64}$ known blocks of one file. **Memory**: those values, 256 EiB and more. Well below $2^{64}$ blocks the advantage is about $n^2/2^{129}$: $2^{-65}$ for a file of $2^{32}$ blocks, 64 GiB. The bound of section 3.1 has the term $n(n-1)/2^{128}$ for the blocks of a file, twice that advantage. The count is the equal-mask linear distinguisher of section 7.3 with all masks at once.
+
+**What the count gives.**
+
+- *The file.* An attacker who knows the plaintext tells the file from random data. The count gives no key.
+- *The tweaks.* An equal pair has equal inputs with probability $1/2$, and then $T_i\oplus T_j = x_i\oplus x_j$: the XOR of two tweaks, which are halves of outputs of HMAC-SHA-256. Under the PRF assumption it shows nothing of another tweak or of a key, and neither tweak is used again.
+- *The plaintext.* Equal values mean $m_i\oplus m_j = c_{i-1}\oplus c_i\oplus c_{j-1}\oplus c_j$. The right-hand side is visible for every pair of blocks, and it is the XOR of the two plaintext blocks with probability $2^{-127}$, where a value that says nothing is right with $2^{-128}$. Which pairs have equal values shows only to an attacker who knows both blocks. A block that stands at about $2^{64}$ places of a file, among about $2^{64}$ known blocks, is the case of the Sweet32 attack ([Bhargavan and Leurent](#ref-bhargavan-leurent-2016)): of the values that the pairs propose for it, the right one comes at twice the rate of any other, twice on average among these $2^{128}$ pairs where any other value comes once. In plain CBC a pair with $c_i = c_j$ shows itself and gives $m_i\oplus m_j = c_{i-1}\oplus c_{j-1}$ for certain.
+
+**Equal ciphertext blocks.** Here $c_i = c_j$ comes at the rate of uniform blocks, about $2^{-128}$ for a pair, and it says $E_k(y_i)\oplus E_k(y_j) = T_i\oplus T_j$, an equation in unknown tweaks. It shows nothing of the plaintext.
 
 ### 7.6 Simon-type attacks on the tweak
 
@@ -419,7 +518,7 @@ What the Q2 security of the deployed scheme then rests on is that $E_i$ behaves 
 | KDF bytes and denial of service | In phrase mode the KDF runs before the tag can be checked, since the MAC key comes from it. Decryption accepts only the two sets of KDF bytes that encryption writes (`kdf_written`), so a file cannot make a guess cheap for whoever opens it, and it cannot ask for more than the default work: 2 GiB and 6 passes of Argon2i, or 2 GiB and 1 pass of Argon2id. Any other bytes are error 13 before Argon2 runs **(tested)**. The memory is checked against what the machine has before it is allocated (error 7). |
 | Error propagation | Moot: damaged data is rejected whole. At the cipher level, as in any CBC, one flipped bit in $c_i$ garbles $m_i$ fully and flips exactly the same bit in $m_{i+1}$, which is why the MAC is required. |
 | Repeated blocks | Equal plaintext blocks give unrelated ciphertext blocks (section 8) **(tested)**. |
-| Full-block collisions | about $2^{64}$ blocks in one file for an even chance, and the tweak masks even that leak (section 7.5). |
+| Full-block collisions | Equal ciphertext blocks come at the rate of uniform blocks and show nothing of the plaintext. Equal inputs of AES need about $2^{64}$ blocks in one file for an even chance; with known plaintext they show as equal values of $m_i\oplus c_{i-1}\oplus c_i$, which come at twice the rate of uniform strings (section 7.5). |
 | Data ceiling | The program reads the whole file into memory, so the practical limit per file is RAM. |
 | Timing of the cipher | AES-256 is either the AES instructions of the CPU (AES-NI on x86-64, the ARMv8 Cryptography Extensions on arm64), chosen at run time, or the bitsliced portable code ([src/aes.cpp](src/aes.cpp)) with no table, no branch and no memory address that depends on key or data. Both give the same bytes **(tested)**. On arm64 the data-independent timing mode (DIT) is switched on where the CPU has it. Encryption and decryption time depends only on the size of the file. |
 | Cost | One AES-256 encryption per block, one HMAC-SHA-256 call per two blocks for the tweaks (two compressions with the pad states computed once), a quarter of a compression per block for the tag, and three XORs of 16 bytes per block. |
@@ -497,9 +596,9 @@ In a quarter of a century of public analysis no attack on the 14 rounds under on
 | AES-256 property | In the deployed scheme |
 |---|---|
 | 256-bit key | cannot be searched on its own: no input or output of AES is visible, so a guess of the key comes with a search over the input of AES, 384 bits in all (section 7.1) |
-| 128-bit block | equal inputs of AES after about $2^{64}$ blocks of one file, invisible behind the tweak (section 7.5) |
+| 128-bit block | equal inputs of AES after about $2^{64}$ blocks of one file; with known plaintext they show as equal values of $m_i\oplus c_{i-1}\oplus c_i$, and a count of these tells a file of a few times $2^{64}$ blocks from random data (section 7.5) |
 | Bicliques, reduced-round and integral attacks | need inputs and outputs of AES under one key, chosen in structures; a file gives neither (section 7.2) |
-| Differential and linear properties | differences do not pass the tweak; equal-mask linear approximations do, and need about $2^{128}$ blocks of one file (section 7.3) |
+| Differential and linear properties | differences do not pass the tweak; equal-mask linear approximations do: one of them needs about $2^{128}$ blocks of one file, all of them together a few times $2^{64}$ (sections 7.3 and 7.5) |
 | Related keys | the AES key is an output of a PRF; no two files have keys in a known relation (section 11.5) |
 | Not a group, no complementation | nothing to guard against |
 | Grover on AES-256, $2^{128}$ | needs a known pair of AES; within the format only after a tweak is used twice (section 7.4) |
@@ -507,7 +606,7 @@ In a quarter of a century of public analysis no attack on the 14 rounds under on
 
 ### 11.4 What the scheme needs from AES-256
 
-- **In the deployed scheme**, that $E_k(y)\oplus y$ at a secret random $y$ looks random (section 3), and that the inversion of $y\mapsto E_k(y)\oplus y$ is as hard as for a random permutation, which keeps the tweaks hidden (section 7.1). Every known attack on AES needs inputs and outputs of AES, or many texts under one key with known differences, or texts under related keys, and the scheme provides none of them.
+- **In the deployed scheme**, that the values $E_k(y)\oplus y$ at secret random points $y$ look like those of a random permutation (section 3), and that the inversion of $y\mapsto E_k(y)\oplus y$ is as hard as for a random permutation, which keeps the tweaks hidden (section 7.1). The reduction of section 3.1 gets the first from AES-256 as a pseudorandom permutation that is seen in the forward direction at random inputs, which is less than the pseudorandom permutation at chosen inputs of its standard use; the second is not part of the reduction. Every known attack on AES needs inputs and outputs of AES, or many texts under one key with known differences, or texts under related keys, and the scheme provides none of them.
 - **Behind a tweak used twice**, the full strength of AES-256 against a key search with known differences: $2^{256}$ work, $2^{128}$ Grover iterations (section 7.4), the level of the search for $K$. There is no further layer.
 - **What AES-256 gives.** A key as long as $K$ and as one output of HMAC-SHA-256 (section 5), so that the one line of defence behind the tweak stands at the level of the scheme; speed where the CPU has AES instructions; long public study; and a standard that is in force.
 
@@ -545,8 +644,8 @@ The level of the scheme with a key file is the first row. **Every row below it t
 | Guessing a tag | $2^{256}$ tries | every try judged by the key holder's program | none | 6 |
 | Generic forgeries and state recovery on HMAC-SHA-256 | $2^{128}$ to $2^{192}$ | **about $2^{128}$ tags under one MAC key**, on chosen messages; the format gives one tag per MAC key, on a message nobody chooses | up to the data, $2^{133}$ bytes | 6 |
 | Differential, slide, integral, biclique on AES | — | **texts of one instance with known differences; the format gives one text per instance** | — | 7.2 |
-| Equal-mask linear distinguisher on AES | a count | **about $2^{128}$ known blocks of one file, $2^{132}$ bytes** | a few counters | 7.3 |
-| Equal AES inputs or ciphertext blocks within a file | a sort | **about $2^{64}$ blocks of one file, 256 EiB**; even then only an equation in unknown tweaks | the blocks, 256 EiB | 7.5 |
+| Equal-mask linear distinguisher on AES with one mask | a count | **about $2^{128}$ known blocks of one file, $2^{132}$ bytes** | a few counters | 7.3 |
+| Count of equal values of $m_i\oplus c_{i-1}\oplus c_i$ within a file: equal AES inputs, and all equal masks together | a sort | **a few times $2^{64}$ known blocks of one file, 256 EiB and more**; it tells the file from random data and gives no key | the values, 256 EiB and more | 7.5 |
 | A tweak used twice: AES-256 under one key | $2^{256}$; $2^{128}$ Grover iterations | **two files of one key file with the same 128-bit salt: an even chance near $2^{64}$ files** | negligible | 7.4 |
 | Grover meets Simon on one instance (Q2) | $2^{128}$ iterations | **superposition queries to one instance; files are classical, and every query has a fresh salt** | qubits of the circuit | 7.6 |
 | Offline Simon (Q1) | a Grover search over the AES key, with Simon on the stored texts | **$2^{43}$ texts of one instance; the format gives one** | the texts | 7.6 |
@@ -554,8 +653,10 @@ The level of the scheme with a key file is the first row. **Every row below it t
 
 ## 13. What is not covered
 
-- **No proof and no review.** The figures are cost models and heuristic arguments. Under the PRF assumption the argument of section 3 is close to a reduction, but it is not written out in full and nobody else has checked it. A standard construction such as AES-256-GCM gives a reviewed level.
-- **The PRF assumption.** Everything rests on HMAC-SHA-256 under a 32-byte key being a pseudorandom function. Section 6 lists what is known against it.
+- **No review, and a proof from two assumptions only.** Section 3.1 reduces the confidentiality and the integrity of a file, with a key file, to the PRF assumption and the assumption on AES-256, with a term of about $n^2/2^{128}$ for a file of $n$ blocks. Nobody else has checked the reduction. It does not say what an attack on either assumption costs: those figures are cost models and heuristic arguments. It loses a factor of the number of keys, so it proves a lower level than the count of section 4 gives (section 3.1). A phrase, more than one key file and superposition queries are outside it. A standard construction such as AES-256-GCM gives a reviewed level.
+- **The PRF assumption.** The scheme rests on HMAC-SHA-256 under a 32-byte key being a pseudorandom function. Section 6 lists what is known against it.
+- **AES-256.** The scheme rests on AES-256 under a uniform key being a permutation that cannot be told from a random one by its values at random inputs. Section 11 says what is published about AES-256, cited from memory; this document adds no cryptanalysis of AES-256 to it.
+- **A file of about $2^{64}$ blocks or more.** With a few times $2^{64}$ known blocks of one file, 256 EiB and more, a count of equal values tells the file from random data, and the bound of section 3.1 says nothing there (section 7.5). A file is read into memory as a whole, so no file comes near it.
 - **Other implementations.** The format enforces a fresh salt and IV; a fault in another implementation of the format that reused them would leave the blocks to AES-256 without the tweak (section 7.3).
 - **Superposition queries.** The Q2 security of the scheme rests on never reusing an instance, not on a proven property of AES (section 7.7).
 - **Side channels of the hardware.** The constant-time tests cover branches, memory addresses and timing differences that they can resolve, with the compilers and on the machines that run them. They do not cover power or electromagnetic measurements (section 6) or effects below the noise.
@@ -566,7 +667,7 @@ The level of the scheme with a key file is the first row. **Every row below it t
 
 ## 14. Where the figures come from
 
-**Derived.** The levels $2^{256}$ and $2^{128}$, $2^{384}$ and $2^{192}$ for the AES key alone, the data figures $2^{64}$ and $2^{128}$ blocks, $2^{128}$ tags, the probabilities of a repeated salt and of equal tags, and the 9 compressions of a guess follow from the sizes of the format and the code, by the arguments of the sections named. The figures for the attacks on HMAC and on AES are those of the papers cited, with $l = n = 256$ for HMAC-SHA-256.
+**Derived.** The levels $2^{256}$ and $2^{128}$, $2^{384}$ and $2^{192}$ for the AES key alone, the data figures $2^{64}$ and $2^{128}$ blocks, $2^{128}$ tags, the probabilities of a repeated salt and of equal tags, the rate $2^{-127}$ of equal values within a file and the advantages of their count, the numbers in the bound of section 3.1, and the 9 compressions of a guess follow from the sizes of the format and the code, by the arguments of the sections named. The figures for the attacks on HMAC and on AES are those of the papers cited, with $l = n = 256$ for HMAC-SHA-256. The figures on equal values within a file are checked by [tools/equal_values.py](tools/equal_values.py) (section 15.3).
 
 **Counted from the code.** The compressions of SHA-256 and the AES calls of a file follow from [src/keys.cpp](src/keys.cpp), [src/happyaes_cipher.cpp](src/happyaes_cipher.cpp), [src/container.cpp](src/container.cpp) and [src/sha256.cpp](src/sha256.cpp). A file of $n$ blocks takes, to encrypt or to decrypt, $n$ AES-256 encryptions or decryptions with one key expansion, and
 
@@ -612,6 +713,7 @@ The works that this document cites, with the sections that cite them. How far a 
 
 - <a id="ref-anand-2016"></a>Anand, Targhi, Tabia and Unruh. *Post-Quantum Security of the CBC, CFB, OFB, CTR, and XTS Modes of Operation.* PQCrypto 2016, pp. 44-63. [doi:10.1007/978-3-319-29360-8_4](https://doi.org/10.1007/978-3-319-29360-8_4). Sections 7 and 7.7.
 - <a id="ref-bellare-2006"></a>Bellare. *New Proofs for NMAC and HMAC: Security Without Collision-Resistance.* CRYPTO 2006, pp. 602-619. [doi:10.1007/11818175_36](https://doi.org/10.1007/11818175_36). ePrint 2006/043. Section 6.
+- <a id="ref-bellare-namprempre-2000"></a>Bellare and Namprempre. *Authenticated Encryption: Relations among Notions and Analysis of the Generic Composition Paradigm.* ASIACRYPT 2000, pp. 531-545. [doi:10.1007/3-540-44448-3_41](https://doi.org/10.1007/3-540-44448-3_41). Section 3.1.
 - <a id="ref-bhargavan-leurent-2016"></a>Bhargavan and Leurent. *On the Practical (In-)Security of 64-bit Block Ciphers: Collision Attacks on HTTP over TLS and OpenVPN.* ACM CCS 2016, pp. 456-467. [doi:10.1145/2976749.2978423](https://doi.org/10.1145/2976749.2978423). The Sweet32 attack. Sections 2.1 and 7.5.
 - <a id="ref-biryukov-2010"></a>Biryukov, Dunkelman, Keller, Khovratovich and Shamir. *Key Recovery Attacks of Practical Complexity on AES-256 Variants with up to 10 Rounds.* EUROCRYPT 2010, pp. 299-319. [doi:10.1007/978-3-642-13190-5_15](https://doi.org/10.1007/978-3-642-13190-5_15). Section 11.5.
 - <a id="ref-biryukov-khovratovich-2009"></a>Biryukov and Khovratovich. *Related-Key Cryptanalysis of the Full AES-192 and AES-256.* ASIACRYPT 2009, pp. 1-18. [doi:10.1007/978-3-642-10366-7_1](https://doi.org/10.1007/978-3-642-10366-7_1). Sections 2.1, 11.2 and 11.5.
@@ -667,5 +769,7 @@ The works that this document cites, with the sections that cite them. How far a 
 ### 15.3 Statements without a named source
 
 - <a id="ref-welch"></a>**Welch's t-test** (section 9). The statistic is that of Welch, *The Generalization of 'Student's' Problem when Several Different Population Variances are Involved*, Biometrika 34(1-2), 1947, pp. 28-35, [doi:10.1093/biomet/34.1-2.28](https://doi.org/10.1093/biomet/34.1-2.28). The timing test ([test/ct_timing.cpp](test/ct_timing.cpp)) follows the method of dudect: Reparaz, Balasch and Verbauwhede, *Dude, is my code constant time?*, DATE 2017, pp. 1697-1702, [doi:10.23919/DATE.2017.7927267](https://doi.org/10.23919/DATE.2017.7927267). Both are known here by their bibliographic records. The limit of $|t| = 10$ is the one set in the test program.
-- **The equal-mask correlations of AES-256** (section 7.3). The figure of $2^{-128}$ for the expected square of the correlation of a fixed approximation is that of a random permutation of 128 bits; that AES-256 under one key behaves so for the approximations with equal masks is an assumption, not a result of a paper.
+- **The reduction** (section 3.1). The bound and its derivation are an argument of this document and not a result of a paper. Its steps are of three common kinds: a keyed function replaced by a random function or a random permutation, a replacement of one key at a time, and two worlds that run alike until an event of small probability.
+- **The equal-mask correlations of AES-256** (section 7.3). The figure of $2^{-128}$ for the expected square of the correlation of a fixed approximation is that of a random permutation of 128 bits; that AES-256 under one key behaves so for the approximations with equal masks is an assumption, not a result of a paper. That the probability of equal values of $F$ is $2^{-128}$ times one plus the sum of the squares of the correlations is Parseval's equation for the distribution of $F(y)$.
+- **Equal values within a file** (sections 3.1 and 7.5). The probability $2^{-127}$ is a count over the random permutations of 128 bits: equal inputs with probability $2^{-128}$, and different inputs with $\pi(y_i)\oplus\pi(y_j) = y_i\oplus y_j$ with probability $1/(2^{128}-1)$. The advantages of the count are the distance between two Poisson distributions whose means are the expected numbers of equal pairs, $n^2/2^{128}$ and $n^2/2^{129}$. Both are computed for this document and are not results of a paper. [tools/equal_values.py](tools/equal_values.py) checks them with a random permutation in the place of AES-256: a count over all permutations of blocks of 2 and 3 bits gives the probability $2/N$ for blocks of $N$ values and a distance from uniform strings of at most $n(n-1)/N$, a simulation with blocks of 16 bits gives the advantages of the count, and the table of section 7.5 is computed for the 128-bit block.
 - **The 390 known blocks** (sections 7.1 and 12) follow from the fraction $1 - 1/e$ of the values that a random function takes: $(1-1/e)^{b} < 2^{-256}$ needs $b\approx 387$.

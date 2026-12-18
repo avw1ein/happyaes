@@ -100,6 +100,16 @@ against the vectors of their standards, the two AES-256 implementations against 
 the keys, the tweaks, the cipher and the files of the format against known answers computed by an
 independent implementation; they do not show that the construction is sound.
 
+The strength figures are estimates from [ANALYSIS.md](ANALYSIS.md), not proofs. What the argument
+assumes is not proved: that HMAC-SHA-256 gives keys and tweaks that are independent, and that
+AES-256 under the key of a file cannot be told from a random permutation by its values at random
+inputs. ANALYSIS.md, section 3.1, derives the confidentiality and the integrity of a file from these
+two assumptions, for a key file; nobody else has checked that derivation. Within one file it holds
+up to the birthday bound of the 128-bit block: a file of a few times 2^64 blocks (256 EiB and more)
+whose plaintext is known can be told from random data, which gives no key. The figures for AES-256
+are those of the papers that ANALYSIS.md names, cited from memory, and this project has made no
+cryptanalysis of AES-256 of its own.
+
 Named, because the test machines cannot show them (details in [TESTING.md](TESTING.md)):
 
 - the program on arm64 CPUs other than those of GitHub's arm64 runners: there the tests run

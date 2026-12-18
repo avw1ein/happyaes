@@ -243,7 +243,7 @@ The 2^256 of a key search comes from HMAC-SHA-256: a guess is checked on the tag
 
 If the rule of one instance per block is ever broken, AES-256 remains as it is normally used. That needs a tweak used twice under one AES key: two files of one key file with the same random 128-bit salt, a chance of about 2^-65 for 2^32 files. The blocks concerned would then be protected by AES-256 under one key: about 2^256 work for a key search, about 2^128 on a quantum computer, the same figures as the search for K, with the data of those blocks and negligible memory.
 
-Two equal inputs to AES within one file need about 2^64 blocks (256 EiB) for an even chance, and even then the attacker cannot see them, because the tweaks are secret. The quantum attacks on tweaked constructions of this kind (Simon's algorithm) need the encryption under the secret key to be run on a superposition of inputs; files are made by the owner's machine only, so there is no such access.
+Two equal inputs to AES within one file need about 2^64 blocks (256 EiB) for an even chance. Someone who knows the plaintext sees them as two blocks with the same XOR of plaintext block, ciphertext block and the ciphertext block before it, and such equal values come twice as often as in random data. A file of a few times 2^64 known blocks can therefore be told from random data, which gives no key ([ANALYSIS.md](ANALYSIS.md), section 7.5). The quantum attacks on tweaked constructions of this kind (Simon's algorithm) need the encryption under the secret key to be run on a superposition of inputs; files are made by the owner's machine only, so there is no such access.
 
 ### 2.5 What "slow" means
 
