@@ -10,6 +10,11 @@ the text of the GitHub Release (the skill make-release, `.github/skills/make-rel
 
 ## [Unreleased]
 
+## [1.2.1] - 2026-12-19
+
+The file format is unchanged: HappyAES 1.0.0. The program itself is unchanged; the release carries the
+switch for the macOS jobs of the workflows and the analysis of the security argument.
+
 ### Added
 
 - **A switch for the macOS jobs of the workflows.** The repository variable `CI_MACOS` decides whether
@@ -20,6 +25,16 @@ the text of the GitHub Release (the skill make-release, `.github/skills/make-rel
   either record, a run with macOS only that of a run with macOS. A release with macOS needs the record of a
   run of `build.yml` with macOS; a release without macOS has four binaries and four SBOMs, and its notes say
   that it has no macOS binary.
+
+### Documentation
+
+- **ANALYSIS.md, section 3.1**: the security of a file as a bound on an attacker's advantage, from two
+  standard assumptions (HMAC-SHA-256 as a PRF, AES-256 at random inputs), about $2^{222}$ for $2^{32}$ files.
+- **ANALYSIS.md, section 3.2**: the bound in a model that takes HMAC-SHA-256 for a keyed random function and
+  AES-256 for an ideal cipher, about $2^{256}$ for any number of files, against an attacker without a
+  quantum computer.
+- **ANALYSIS.md, section 12.1**: the attacks on AES-256-GCM beside those on HappyAES.
+- **tools/equal_values.py** checks the figures on equal values within a file.
 
 ## [1.2.0] - 2026-12-18
 
