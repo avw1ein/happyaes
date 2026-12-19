@@ -36,6 +36,7 @@ HappyAES writes and reads one file format, HappyAES 1.0.0: one AES-256 layer on 
     - [11.4 What the scheme needs from AES-256](#114-what-the-scheme-needs-from-aes-256)
     - [11.5 The key expansion](#115-the-key-expansion)
 12. [Summary of the attacks: work, data and memory](#12-summary-of-the-attacks-work-data-and-memory)
+    - [12.1 Beside AES-256-GCM: work, data and memory](#121-beside-aes-256-gcm-work-data-and-memory)
 13. [What is not covered](#13-what-is-not-covered)
 14. [Where the figures come from](#14-where-the-figures-come-from)
 15. [References](#15-references)
@@ -651,9 +652,83 @@ The level of the scheme with a key file is the first row. **Every row below it t
 | Offline Simon (Q1) | a Grover search over the AES key, with Simon on the stored texts | **$2^{43}$ texts of one instance; the format gives one** | the texts | 7.6 |
 | HMAC under superposition queries (Q2) | — | **about $2^{85}$ quantum queries to the keyed function** | quantum memory | 6 |
 
+### 12.1 Beside AES-256-GCM: work, data and memory
+
+AES-256-GCM ([SP 800-38D](#ref-sp-800-38d)) is the standard construction that [README.md](README.md) and [SECURITY.md](SECURITY.md) name for whoever needs a reviewed one. This section puts the attacks on it beside those on this format, each with its work, its data and its memory: first where this format asks more of an attacker, then where the two stand level, then where AES-256-GCM gives more. What is said of GCM is checked against the text of SP 800-38D, of [Len, Grubbs and Ristenpart](#ref-len-2021) and of sections 5.2 and 5.3 of [Kaplan et al.](#ref-kaplan-2016-period); what is derived for this section is in section 15.3.
+
+**AES-256-GCM as a file format.** One key $K$ of 256 bits encrypts every file, as one key file does here. With $E_K$ for AES-256 under $K$, a file has:
+
+- an IV of 96 bits, drawn at random and written in the file;
+- the blocks $c_i = m_i\oplus E_K(\mathrm{IV}\,\|\,i+2)$, with the number as 32 bits: counter mode, without padding;
+- a tag of 128 bits, $E_K(\mathrm{IV}\,\|\,1)\oplus\mathrm{GHASH}_H(c)$, where GHASH is a polynomial in the hash subkey $H = E_K(0^{128})$ whose coefficients are the blocks of the ciphertext and a block with its length.
+
+The standard limits a file to $2^{39}-256$ bits, $2^{32}-2$ blocks, just under 64 GiB (its section 5.2.1.1), and a key with random IVs to $2^{32}$ files, so that an IV comes twice with a probability of at most $2^{-32}$ (its sections 8 and 8.3). Three differences decide the rows below:
+
+| | AES-256-GCM | HappyAES 1.0.0 |
+|---|---|---|
+| Keys | one AES key for all files | an AES key, a tweak key and a MAC key for every file, from $K$ and the salt (section 1) |
+| Inputs of AES | the IV and the number of the block: known to everyone | $y_i$: uniform and secret (section 3) |
+| Tag | 128 bits: a polynomial in $H$, which comes from the AES key and serves every file | 256 bits: HMAC-SHA-256 under the MAC key of the file |
+
+**Where this format asks more of an attacker.**
+
+| Attack | On | Work | Data | Memory |
+|---|---|---|---|---|
+| An IV or a salt drawn twice | AES-256-GCM | negligible: the XOR of the two ciphertexts is the XOR of the two plaintexts, and the two files are likely to give $H$, with which a valid tag is computed for any ciphertext under that IV (SP 800-38D, appendix A) | **two files of one key with the same 96-bit IV: a probability of $2^{-33}$ for $2^{32}$ files, an even chance near $2^{48}$ files** | negligible |
+| | HappyAES | $2^{256}$; $2^{128}$ Grover iterations: AES-256 under one key (section 7.4) | two files of one key file with the same 128-bit salt: a probability of $2^{-65}$ for $2^{32}$ files, an even chance near $2^{64}$ files | negligible |
+| Count of equal blocks: it tells files from random data and gives no key | AES-256-GCM | a sort | **about $2^{64}$ known blocks under one key, in all its files together** | the blocks, 256 EiB |
+| | HappyAES | a sort | a few times $2^{64}$ known blocks in one file; the blocks of two files do not add up (section 7.5) | the values, 256 EiB and more |
+| A forged file, made by changing a file | AES-256-GCM | about $2^{128}/n$ tries with a file of $n$ blocks, $2^{96}$ with the longest: a try is accepted with a probability of about $n/2^{128}$, and an accepted try leaks information about $H$ and raises the probability of the next (SP 800-38D, appendix B) | one file of the key; every try is judged by the key holder's program | negligible |
+| | HappyAES | $2^{256}$ tries, whatever the length of the file; an accepted try shows nothing of a key (section 6) | every try is judged by the key holder's program | none |
+| One file that $k$ keys accept | AES-256-GCM | about $k^2$ operations: for $2^{16}$ keys under thirty minutes on a desktop computer ([Len, Grubbs and Ristenpart](#ref-len-2021)) | none: the file is computed from the $k$ keys | about $k$ blocks, 1 MiB for $2^{16}$ keys |
+| | HappyAES | for two keys a collision of SHA-256: about $2^{128}$ by the birthday bound of an output of 256 bits | none | not worked out here |
+| Superposition queries (Q2) | AES-256-GCM | Simon's algorithm | **$O(n)$ queries, $n = 128$, with an empty message and associated data in superposition, each under a random IV of its own**; they give $H$ and with it forgeries ([Kaplan et al.](#ref-kaplan-2016-period)) | the qubits of the circuit |
+| | HappyAES | no attack of this kind is known here (sections 7.6 and 7.7) | a query meets a fresh salt and so fresh keys; the tag is HMAC-SHA-256 under the MAC key of one file, and telling HMAC from a random function takes about $2^{85}$ quantum queries under one key (section 6) | — |
+
+- **An IV or a salt drawn twice.** Both formats draw the value at random, and neither can rule out a repeat. The rows differ in its probability, by the 32 bits that a salt is longer than an IV, and in what a repeat gives. In AES-256-GCM it gives the XOR of two plaintexts and, likely, the key of the tags. Here it leaves the blocks concerned to AES-256 under one key and two tags to HMAC-SHA-256 under one key: no plaintext and no key at less than $2^{256}$ work.
+- **Blocks add up under one key, and not across keys.** Under one AES key no two pads $E_K(\mathrm{IV}\,\|\,i)$ are equal, and among $\sigma$ uniform blocks about $\sigma^2/2^{129}$ equal pairs are expected, so the count has an advantage of about $\sigma^2/2^{129}$ for $\sigma$ known blocks in all files of the key, and of 0.39 at $2^{64}$ blocks; SP 800-38D names $2^{64}$ blocks as a reasonable limit for a key (its appendix B). Here the count is made file by file (section 7.5). For $q$ files of $n$ blocks each the advantages are about $(qn)^2/2^{129}$ and $q\,n^2/2^{129}$: for $2^{32}$ files of 16 MiB, $2^{20}$ blocks each, $2^{-25}$ and $2^{-57}$.
+- **One file for many keys.** The tag of GCM is linear in the blocks of the ciphertext, so a ciphertext with the same valid tag under $k$ keys is the solution of $k$ linear equations. Its use is against a key that comes from a list, such as a phrase, when the key holder shows whether a submitted file was accepted: one submitted file tests $k$ entries of the list, and a key among $m\cdot k$ is found in roughly $m + \log k$ submitted files ([Len, Grubbs and Ristenpart](#ref-len-2021)). In this format a file that two keys $K\ne K'$ accept gives a collision of SHA-256. The two MAC keys are $\mathrm{H}_K$ and $\mathrm{H}_{K'}$ at one message, and the two tags are HMAC-SHA-256 under the two MAC keys at one message. HMAC puts a key of 32 bytes, XORed with a fixed pad, at the head of the first block of its inner hash and of its outer hash ([src/sha256.cpp](src/sha256.cpp)). If the MAC keys are equal, the outer hashes under $K$ and $K'$ have different first blocks and the same value; if they differ, the outer hashes of the tag do. Short of such a collision a submitted file tests one key, and one phrase: two phrases that give one $K$ with the salt of the file are a collision of the 256-bit output of Argon2. This is no help to an attacker who has a file of the key holder: with it a guess is tested without the key holder, in both formats (section 4).
+- **Known pairs of AES.** Every known block of plaintext of a GCM file is a known pair of AES-256, the input $\mathrm{IV}\,\|\,i$ and the output $m\oplus c$, and all files of a key give pairs under that key. A file of this format gives none (section 7.1). No published attack on AES-256 turns known pairs at inputs that the attacker does not choose into less work than the key search (section 11.2), so this difference changes what an attacker has and no figure of the tables. In both formats AES runs in the forward direction only.
+- **Superposition queries** are the model Q2, which no stored file offers (section 2).
+
+**Where the two stand level.**
+
+| | AES-256-GCM | HappyAES 1.0.0 |
+|---|---|---|
+| Key search: work | $2^{256}$ guesses; $2^{128}$ Grover iterations | the same (section 4) |
+| Key search: data and memory | one file with a few known blocks; the round keys | one file; a few hundred bytes |
+| One file with known plaintext, told from random data | an advantage of about $n^2/2^{129}$ for $n$ blocks, because no two pads are equal: $2^{-65}$ for the longest file, $2^{32}$ blocks | an advantage of about $n^2/2^{129}$, because equal values come at twice the rate of uniform strings: $2^{-65}$ for a file of $2^{32}$ blocks (section 7.5) |
+| A file with a wrong tag | the output is FAIL and no plaintext (SP 800-38D, section 7.2) | error 13 before anything is decrypted (section 9) |
+| A key from a phrase | the phrase and the function that makes a key of it set the level; both are outside the mode | the phrase and Argon2 set the level (section 10) |
+
+**Where AES-256-GCM gives more.**
+
+| | AES-256-GCM | HappyAES 1.0.0 |
+|---|---|---|
+| What the argument assumes | one thing: AES-256 under one key cannot be told from a random permutation at inputs that the attacker knows | two things, both standard: HMAC-SHA-256 as a PRF, which is what the expansion of HKDF assumes ([RFC 5869](#ref-rfc-5869)) and what the proofs of section 6 derive from its compression function; and AES-256 at random inputs that nobody chooses, which follows from the assumption of AES-256-GCM and asks less of AES (section 3.1). What this format adds is HMAC-SHA-256: an attack on it as a PRF is an attack on the confidentiality of this format and not on that of AES-256-GCM |
+| Work at which the terms of the primitives in the bound reach 1, for $2^{32}$ files, if the key search is the best attack on each primitive | about $2^{256}$: AES is replaced once, under its one key | about $2^{222}$: a replacement for every file (section 3.1). That is what the method of the proof gives, and no attack at that level is known. The factor of the number of files counts a search for one of many keys at once, and in this format a guess of a key is tested on one file at a time, so the count of section 4 has $2^{256}$. A reduction that proves $2^{256}$ is not given here |
+| Review | a recommendation of NIST, with requirements for implementations that are validated (SP 800-38D, section 9), and proofs in the literature ([McGrew and Viega](#ref-mcgrew-viega-2004); [Iwata, Ohashi and Minematsu](#ref-iwata-2012)), known here by their bibliographic records | nobody else has checked the argument (section 13) |
+
+The tables hold figures of attacks only. This format encrypts 49 MB/s on one core (section 14); no speed of AES-256-GCM is measured here.
+
+**AES-256-GCM with a key for every file.** A format can derive the AES key of a file from $K$ and a random salt, as this format derives its keys, and run GCM under that key. That is not the mode of SP 800-38D alone, and what follows is derived here from the rows above. Four of them change:
+
+- the blocks of two files do not add up;
+- an IV comes twice under one key only in two files with the same salt;
+- a superposition query meets a fresh $H$;
+- the argument has a replacement for every file, and so the factor of the number of files, and it rests on the function that derives the keys as a PRF, as this format rests on HMAC-SHA-256.
+
+The others stay as they are: what an IV used twice under one key gives, the tag of 128 bits with its probability of $n/2^{128}$ for a try, one file for many keys, and the known pairs of AES.
+
+**Taken together.**
+
+- **The level is the same.** The cheapest attack on both is the search for the key: $2^{256}$ guesses, or $2^{128}$ Grover iterations, with one file.
+- **Below that level both are limited by data, and this format puts the data further away.** A repeated salt has a probability of $2^{-65}$ where a repeated IV has $2^{-33}$, for $2^{32}$ files, and it gives AES-256 under one key where a repeated IV gives the XOR of two plaintexts and forgeries. The $2^{64}$ blocks of the count have to be in one file, where under one GCM key the files add up. A forged file takes $2^{256}$ tries, where a changed GCM file of $n$ blocks takes about $2^{128}/n$. A file is accepted under one key, short of a collision of SHA-256.
+- **The price is review, a second assumption and a proof of a lower level.** AES-256-GCM rests on AES-256 alone, and it is a standard whose proofs are published. This format rests on AES-256, of which it asks less than AES-256-GCM does, and on HMAC-SHA-256 as a PRF. Both are standard assumptions, and the argument is that of this document. The bound of section 3.1 proves about $2^{222}$ for $2^{32}$ files, where the count of section 4, and every attack known here, has $2^{256}$.
+
 ## 13. What is not covered
 
-- **No review, and a proof from two assumptions only.** Section 3.1 reduces the confidentiality and the integrity of a file, with a key file, to the PRF assumption and the assumption on AES-256, with a term of about $n^2/2^{128}$ for a file of $n$ blocks. Nobody else has checked the reduction. It does not say what an attack on either assumption costs: those figures are cost models and heuristic arguments. It loses a factor of the number of keys, so it proves a lower level than the count of section 4 gives (section 3.1). A phrase, more than one key file and superposition queries are outside it. A standard construction such as AES-256-GCM gives a reviewed level.
+- **No review, and a proof from two assumptions only.** Section 3.1 reduces the confidentiality and the integrity of a file, with a key file, to the PRF assumption and the assumption on AES-256, with a term of about $n^2/2^{128}$ for a file of $n$ blocks. Nobody else has checked the reduction. It does not say what an attack on either assumption costs: those figures are cost models and heuristic arguments. It loses a factor of the number of keys, so it proves a lower level than the count of section 4 gives (section 3.1). A phrase, more than one key file and superposition queries are outside it. A standard construction such as AES-256-GCM gives a reviewed level; section 12.1 puts the two side by side.
 - **The PRF assumption.** The scheme rests on HMAC-SHA-256 under a 32-byte key being a pseudorandom function. Section 6 lists what is known against it.
 - **AES-256.** The scheme rests on AES-256 under a uniform key being a permutation that cannot be told from a random one by its values at random inputs. Section 11 says what is published about AES-256, cited from memory; this document adds no cryptanalysis of AES-256 to it.
 - **A file of about $2^{64}$ blocks or more.** With a few times $2^{64}$ known blocks of one file, 256 EiB and more, a count of equal values tells the file from random data, and the bound of section 3.1 says nothing there (section 7.5). A file is read into memory as a whole, so no file comes near it.
@@ -667,7 +742,7 @@ The level of the scheme with a key file is the first row. **Every row below it t
 
 ## 14. Where the figures come from
 
-**Derived.** The levels $2^{256}$ and $2^{128}$, $2^{384}$ and $2^{192}$ for the AES key alone, the data figures $2^{64}$ and $2^{128}$ blocks, $2^{128}$ tags, the probabilities of a repeated salt and of equal tags, the rate $2^{-127}$ of equal values within a file and the advantages of their count, the numbers in the bound of section 3.1, and the 9 compressions of a guess follow from the sizes of the format and the code, by the arguments of the sections named. The figures for the attacks on HMAC and on AES are those of the papers cited, with $l = n = 256$ for HMAC-SHA-256. The figures on equal values within a file are checked by [tools/equal_values.py](tools/equal_values.py) (section 15.3).
+**Derived.** The levels $2^{256}$ and $2^{128}$, $2^{384}$ and $2^{192}$ for the AES key alone, the data figures $2^{64}$ and $2^{128}$ blocks, $2^{128}$ tags, the probabilities of a repeated salt and of equal tags, the rate $2^{-127}$ of equal values within a file and the advantages of their count, the numbers in the bound of section 3.1, and the 9 compressions of a guess follow from the sizes of the format and the code, by the arguments of the sections named. The figures for the attacks on HMAC and on AES are those of the papers cited, with $l = n = 256$ for HMAC-SHA-256. The figures on equal values within a file are checked by [tools/equal_values.py](tools/equal_values.py) (section 15.3). The figures of section 12.1 for AES-256-GCM are those of [SP 800-38D](#ref-sp-800-38d) and of the papers named there; the probability of a repeated IV, the advantages of the count of equal blocks under one key, the collision behind a file that two keys accept and the rows for a key for every file are derived for that section (section 15.3).
 
 **Counted from the code.** The compressions of SHA-256 and the AES calls of a file follow from [src/keys.cpp](src/keys.cpp), [src/happyaes_cipher.cpp](src/happyaes_cipher.cpp), [src/container.cpp](src/container.cpp) and [src/sha256.cpp](src/sha256.cpp). A file of $n$ blocks takes, to encrypt or to decrypt, $n$ AES-256 encryptions or decryptions with one key expansion, and
 
@@ -707,7 +782,7 @@ The timing test (`ct_timing`, section 9) on GitHub's runners comes from the work
 
 ## 15. References
 
-The works that this document cites, with the sections that cite them. How far a statement taken from a work is checked against it is said in the section that cites it. The data of the papers are those of bibliographic records (Crossref, CiNii for Kuwakado and Morii, the publisher's page for Li, Liu, Wang, Dong and Sun), the ePrint numbers those of the IACR ePrint archive, and the RFCs those of the RFC Editor.
+The works that this document cites, with the sections that cite them. How far a statement taken from a work is checked against it is said in the section that cites it. The data of the papers are those of bibliographic records (Crossref, CiNii for Kuwakado and Morii, the publisher's page for Li, Liu, Wang, Dong and Sun, the page of the USENIX Association for Len, Grubbs and Ristenpart), the ePrint numbers those of the IACR ePrint archive, and the RFCs those of the RFC Editor.
 
 ### 15.1 Papers and books
 
@@ -732,9 +807,10 @@ The works that this document cites, with the sections that cite them. How far a 
 - <a id="ref-guo-2014"></a>Guo, Peyrin, Sasaki and Wang. *Updates on Generic Attacks against HMAC and NMAC.* CRYPTO 2014, pp. 131-148. [doi:10.1007/978-3-662-44371-2_8](https://doi.org/10.1007/978-3-662-44371-2_8). Section 6.
 - <a id="ref-hosoyamada-iwata-2021"></a>Hosoyamada and Iwata. *On Tight Quantum Security of HMAC and NMAC in the Quantum Random Oracle Model.* CRYPTO 2021, pp. 585-615. [doi:10.1007/978-3-030-84242-0_21](https://doi.org/10.1007/978-3-030-84242-0_21). ePrint 2021/774. Section 6.
 - <a id="ref-hosoyamada-sasaki-2021"></a>Hosoyamada and Sasaki. *Quantum Collision Attacks on Reduced SHA-256 and SHA-512.* CRYPTO 2021, pp. 616-646. [doi:10.1007/978-3-030-84242-0_22](https://doi.org/10.1007/978-3-030-84242-0_22). ePrint 2021/292. Section 6.
+- <a id="ref-iwata-2012"></a>Iwata, Ohashi and Minematsu. *Breaking and Repairing GCM Security Proofs.* CRYPTO 2012, pp. 31-49. [doi:10.1007/978-3-642-32009-5_3](https://doi.org/10.1007/978-3-642-32009-5_3). Section 12.1.
 - <a id="ref-jaques-rattew-2025"></a>Jaques and Rattew. *QRAM: A Survey and Critique.* Quantum 9, 2025, article 1922. [doi:10.22331/q-2025-12-02-1922](https://doi.org/10.22331/q-2025-12-02-1922). arXiv:2305.10310. Section 2.1.
 - <a id="ref-jaques-schanck-2019"></a>Jaques and Schanck. *Quantum Cryptanalysis in the RAM Model: Claw-Finding Attacks on SIKE.* CRYPTO 2019, pp. 32-61. [doi:10.1007/978-3-030-26948-7_2](https://doi.org/10.1007/978-3-030-26948-7_2). ePrint 2019/103. Section 2.1.
-- <a id="ref-kaplan-2016-period"></a>Kaplan, Leurent, Leverrier and Naya-Plasencia. *Breaking Symmetric Cryptosystems Using Quantum Period Finding.* CRYPTO 2016, pp. 207-237. [doi:10.1007/978-3-662-53008-5_8](https://doi.org/10.1007/978-3-662-53008-5_8). Sections 7 and 7.6.
+- <a id="ref-kaplan-2016-period"></a>Kaplan, Leurent, Leverrier and Naya-Plasencia. *Breaking Symmetric Cryptosystems Using Quantum Period Finding.* CRYPTO 2016, pp. 207-237. [doi:10.1007/978-3-662-53008-5_8](https://doi.org/10.1007/978-3-662-53008-5_8). arXiv:1602.05973. Sections 7, 7.6 and 12.1.
 - <a id="ref-kaplan-2016-linear"></a>Kaplan, Leurent, Leverrier and Naya-Plasencia. *Quantum Differential and Linear Cryptanalysis.* IACR Transactions on Symmetric Cryptology 2016(1), pp. 71-94. [doi:10.46586/tosc.v2016.i1.71-94](https://doi.org/10.46586/tosc.v2016.i1.71-94). Sections 2.1 and 7.
 - <a id="ref-kasper-schwabe-2009"></a>Käsper and Schwabe. *Faster and Timing-Attack Resistant AES-GCM.* CHES 2009, pp. 1-17. [doi:10.1007/978-3-642-04138-9_1](https://doi.org/10.1007/978-3-642-04138-9_1). Section 11.1.
 - <a id="ref-khovratovich-2012"></a>Khovratovich, Rechberger and Savelieva. *Bicliques for Preimages: Attacks on Skein-512 and the SHA-2 Family.* Fast Software Encryption 2012, pp. 244-263. [doi:10.1007/978-3-642-34047-5_15](https://doi.org/10.1007/978-3-642-34047-5_15). Section 6.
@@ -742,9 +818,11 @@ The works that this document cites, with the sections that cite them. How far a 
 - <a id="ref-kuwakado-morii-2012"></a>Kuwakado and Morii. *Security on the quantum-type Even-Mansour cipher.* International Symposium on Information Theory and its Applications, ISITA 2012, pp. 312-316. Sections 7 and 7.6.
 - <a id="ref-leander-may-2017"></a>Leander and May. *Grover Meets Simon – Quantumly Attacking the FX-construction.* ASIACRYPT 2017, pp. 161-178. [doi:10.1007/978-3-319-70697-9_6](https://doi.org/10.1007/978-3-319-70697-9_6). Sections 7 and 7.6.
 - <a id="ref-lecomte-2026"></a>Lecomte, Maillard, Moran, Renault and Smith. *Soft Analytical Side-Channel Attacks on SHA-2 and HMAC.* IACR Transactions on Cryptographic Hardware and Embedded Systems 2026(3), pp. 1205-1227. [doi:10.46586/tches.v2026.i3.1205-1227](https://doi.org/10.46586/tches.v2026.i3.1205-1227). ePrint 2026/2071. Section 6.
+- <a id="ref-len-2021"></a>Len, Grubbs and Ristenpart. *Partitioning Oracle Attacks.* 30th USENIX Security Symposium, 2021, pp. 195-212. [usenix.org/conference/usenixsecurity21/presentation/len](https://www.usenix.org/conference/usenixsecurity21/presentation/len). Section 12.1.
 - <a id="ref-leurent-peyrin-wang-2013"></a>Leurent, Peyrin and Wang. *New Generic Attacks against Hash-Based MACs.* ASIACRYPT 2013, pp. 1-20. [doi:10.1007/978-3-642-42045-0_1](https://doi.org/10.1007/978-3-642-42045-0_1). ePrint 2014/406. Section 6.
 - <a id="ref-li-liu-wang-2024"></a>Li, Liu and Wang. *New Records in Collision Attacks on SHA-2.* EUROCRYPT 2024, pp. 158-186. [doi:10.1007/978-3-031-58716-0_6](https://doi.org/10.1007/978-3-031-58716-0_6). ePrint 2024/349. Section 6.
 - <a id="ref-li-2024-31"></a>Li, Liu, Wang, Dong and Sun. *The First Practical Collision for 31-Step SHA-256.* ASIACRYPT 2024. [doi:10.1007/978-981-96-0941-3_8](https://doi.org/10.1007/978-981-96-0941-3_8). Section 6.
+- <a id="ref-mcgrew-viega-2004"></a>McGrew and Viega. *The Security and Performance of the Galois/Counter Mode (GCM) of Operation.* INDOCRYPT 2004, pp. 343-355. [doi:10.1007/978-3-540-30556-9_27](https://doi.org/10.1007/978-3-540-30556-9_27). Section 12.1.
 - <a id="ref-osvik-2006"></a>Osvik, Shamir and Tromer. *Cache Attacks and Countermeasures: The Case of AES.* CT-RSA 2006, pp. 1-20. [doi:10.1007/11605805_1](https://doi.org/10.1007/11605805_1). Section 11.2.
 - <a id="ref-peyrin-sasaki-wang-2012"></a>Peyrin, Sasaki and Wang. *Generic Related-Key Attacks for HMAC.* ASIACRYPT 2012, pp. 580-597. [doi:10.1007/978-3-642-34961-4_35](https://doi.org/10.1007/978-3-642-34961-4_35). ePrint 2012/684. Section 6.
 - <a id="ref-preneel-van-oorschot-1995"></a>Preneel and van Oorschot. *MDx-MAC and Building Fast MACs from Hash Functions.* CRYPTO '95, pp. 1-14. [doi:10.1007/3-540-44750-4_1](https://doi.org/10.1007/3-540-44750-4_1). Sections 5.4 and 6.
@@ -761,8 +839,10 @@ The works that this document cites, with the sections that cite them. How far a 
 - <a id="ref-ieee-1619"></a>IEEE Std 1619-2007. *IEEE Standard for Cryptographic Protection of Data on Block-Oriented Storage Devices.* [doi:10.1109/IEEESTD.2008.4493450](https://doi.org/10.1109/IEEESTD.2008.4493450). The XTS mode. Sections 7.7 and 9.
 - <a id="ref-nist-pqc"></a>NIST. *Submission Requirements and Evaluation Criteria for the Post-Quantum Cryptography Standardization Process.* 2016. The security categories. Sections 4, 5.2 and 11.2.
 - <a id="ref-sp-800-38a"></a>NIST SP 800-38A. Dworkin. *Recommendation for Block Cipher Modes of Operation: Methods and Techniques.* 2001. [doi:10.6028/NIST.SP.800-38A](https://doi.org/10.6028/NIST.SP.800-38A). The AES test vectors. Section 11.1.
+- <a id="ref-sp-800-38d"></a>NIST SP 800-38D. Dworkin. *Recommendation for Block Cipher Modes of Operation: Galois/Counter Mode (GCM) and GMAC.* 2007. [doi:10.6028/NIST.SP.800-38D](https://doi.org/10.6028/NIST.SP.800-38D). AES-256-GCM. Sections 12.1 and 14.
 - <a id="ref-rfc-2104"></a>RFC 2104. Krawczyk, Bellare and Canetti. *HMAC: Keyed-Hashing for Message Authentication.* 1997. Sections 1, 5.3 and 5.6.
 - <a id="ref-rfc-4231"></a>RFC 4231. Nystrom. *Identifiers and Test Vectors for HMAC-SHA-224, HMAC-SHA-256, HMAC-SHA-384, and HMAC-SHA-512.* 2005. Sections 5.5, 5.6 and 6.
+- <a id="ref-rfc-5869"></a>RFC 5869. Krawczyk and Eronen. *HMAC-based Extract-and-Expand Key Derivation Function (HKDF).* 2010. Section 12.1.
 - <a id="ref-rfc-9106"></a>RFC 9106. Biryukov, Dinu, Khovratovich and Josefsson. *Argon2 Memory-Hard Function for Password Hashing and Proof-of-Work Applications.* 2021. Section 10.
 - <a id="ref-unicode"></a>The Unicode Standard, Version 18.0.0, with Unicode Standard Annex #15, *Unicode Normalization Forms.* The Unicode Consortium. Section 10.
 
@@ -773,3 +853,10 @@ The works that this document cites, with the sections that cite them. How far a 
 - **The equal-mask correlations of AES-256** (section 7.3). The figure of $2^{-128}$ for the expected square of the correlation of a fixed approximation is that of a random permutation of 128 bits; that AES-256 under one key behaves so for the approximations with equal masks is an assumption, not a result of a paper. That the probability of equal values of $F$ is $2^{-128}$ times one plus the sum of the squares of the correlations is Parseval's equation for the distribution of $F(y)$.
 - **Equal values within a file** (sections 3.1 and 7.5). The probability $2^{-127}$ is a count over the random permutations of 128 bits: equal inputs with probability $2^{-128}$, and different inputs with $\pi(y_i)\oplus\pi(y_j) = y_i\oplus y_j$ with probability $1/(2^{128}-1)$. The advantages of the count are the distance between two Poisson distributions whose means are the expected numbers of equal pairs, $n^2/2^{128}$ and $n^2/2^{129}$. Both are computed for this document and are not results of a paper. [tools/equal_values.py](tools/equal_values.py) checks them with a random permutation in the place of AES-256: a count over all permutations of blocks of 2 and 3 bits gives the probability $2/N$ for blocks of $N$ values and a distance from uniform strings of at most $n(n-1)/N$, a simulation with blocks of 16 bits gives the advantages of the count, and the table of section 7.5 is computed for the 128-bit block.
 - **The 390 known blocks** (sections 7.1 and 12) follow from the fraction $1 - 1/e$ of the values that a random function takes: $(1-1/e)^{b} < 2^{-256}$ needs $b\approx 387$.
+- **AES-256-GCM beside this format** (section 12.1). What a repeated IV gives, the probability of about $n/2^{128}$ for a changed file of $n$ blocks, the limits of a file and of a key, and the output FAIL are statements of [SP 800-38D](#ref-sp-800-38d); the cost and the size of a file for $k$ keys and the number of submitted files are those of [Len, Grubbs and Ristenpart](#ref-len-2021); the queries of Simon's algorithm are those of [Kaplan et al.](#ref-kaplan-2016-period). The rest is computed for this document and is not a result of a paper:
+    - *A repeated IV.* Among $q$ files there are $q(q-1)/2$ pairs, each with equal IVs with probability $2^{-96}$: about $q^2/2^{97}$.
+    - *The count of equal blocks under one key.* The pads of one key are values of a permutation at different inputs, so no two are equal; among $\sigma$ uniform blocks the number of equal pairs is close to a Poisson variable with the mean $\sigma^2/2^{129}$, which is zero with probability $e^{-\sigma^2/2^{129}}$. For the files of this format the means are those of section 7.5, added over the files.
+    - *A changed file.* A try that changes no file of the key has the pad $E_K(\mathrm{IV}\,\|\,1)$ of its tag unknown and uniform and is accepted with probability $2^{-128}$; the probability of about $n/2^{128}$ is that of a try that changes a file.
+    - *A file that two keys accept.* That it gives a collision of SHA-256 follows from the form of HMAC ([RFC 2104](#ref-rfc-2104)) with keys of 32 bytes, as section 12.1 sets out. The $2^{128}$ is the birthday bound of an output of 256 bits; section 6 has the published attacks on reduced SHA-256.
+    - *One replacement of AES.* An argument of the kind of section 3.1 for a format with one AES key replaces AES-256 under that key once, whatever the number of files. The bounds of [McGrew and Viega](#ref-mcgrew-viega-2004) and of [Iwata, Ohashi and Minematsu](#ref-iwata-2012) are not quoted here.
+    - *AES-256-GCM with a key for every file.* The rows that change and the rows that stay follow from the rows of the tables, with the keys of a file derived as section 1 derives them.

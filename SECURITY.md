@@ -44,7 +44,8 @@ the cipher without the tweak, or with a fixed salt or IV, is outside what is des
 
 If you need a reviewed construction, use AES-256-GCM or ChaCha20-Poly1305 from a reviewed library.
 HappyAES has AES-256 at its core, and that does not make it one: the construction around AES-256
-is HappyAES's own.
+is HappyAES's own. [ANALYSIS.md](ANALYSIS.md), section 12.1, puts the attacks on AES-256-GCM beside
+those on HappyAES, each with its work, data and memory.
 
 ## What it does not protect against
 
