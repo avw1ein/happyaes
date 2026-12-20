@@ -10,6 +10,24 @@ the text of the GitHub Release (the skill make-release, `.github/skills/make-rel
 
 ## [Unreleased]
 
+### Documentation
+
+- **ANALYSIS.md, section 3.3**: the bound for many key files, in the model of section 3.2: about
+  $2^{256}/\nu$ with no factor of the number of key files, where $\nu$ bounds the expected largest number
+  of key files that make files with one salt, about 1.5 for $2^{64}$ files in all and at most 34.04 below
+  $2^{128}$. It counts the files that share a salt, within a key file and between key files, and the key
+  files that make the salt of a foreign file submitted to them; no attack known here gains the factor
+  $\nu$. Section 12.1 sets it beside the bounds for many users of AES-256-GCM of Bellare and Tackmann and
+  of Hoang, Tessaro and Thiruvengadam.
+- **ANALYSIS.md, section 3.2**: the bound counts the files that share a salt, at a term of $2^{-128}$ for
+  $2^{64}$ blocks in all: about $2^{256}$ with no factor of the number of files, and a number of files
+  limited by the blocks alone.
+- **tools/bound_figures.py** checks the figures of sections 3.1 to 3.3, and the union bounds of section
+  3.3 against the exact distribution of the largest number of equal draws.
+- **tools/toy_format.py** runs the format at toy sizes: the worlds of the derivations of sections 3.2 and
+  3.3 run alike in every run without an event of their lists, and three attacks on the salts stay within
+  the terms of the bound.
+
 ## [1.2.1] - 2026-12-19
 
 The file format is unchanged: HappyAES 1.0.0. The program itself is unchanged; the release carries the

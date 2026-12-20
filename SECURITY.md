@@ -105,14 +105,16 @@ The strength figures are estimates from [ANALYSIS.md](ANALYSIS.md), not proofs. 
 assumes is not proved: that HMAC-SHA-256 gives keys and tweaks that are independent, and that
 AES-256 under the key of a file cannot be told from a random permutation by its values at random
 inputs. ANALYSIS.md, section 3.1, derives the confidentiality and the integrity of a file from these
-two assumptions, for a key file. Section 3.2 derives them at the 2^256 of the key search, for any
-number of files, and section 3.3 for any number of key files, in a model that takes HMAC-SHA-256 for
-a keyed random function and AES-256 for an ideal cipher, which neither of them is, against an
-attacker without a quantum computer. Nobody else has checked these derivations. Within one file both
-hold up to the birthday bound of the 128-bit block: a file of a few times 2^64 blocks (256 EiB and
-more) whose plaintext is known can be told from random data, which gives no key. The figures for
-AES-256 are those of the papers that ANALYSIS.md names, cited from memory, and this project has made
-no cryptanalysis of AES-256 of its own.
+two assumptions, for a key file. Section 3.2 derives them at the 2^256 of the key search, with no
+factor of the number of files, and section 3.3 at about the same for many key files (2^255.4 for
+2^64 files in all), with no factor of their number, in a model that takes HMAC-SHA-256 for a keyed
+random function and AES-256 for an ideal cipher, which neither of them is, against an attacker
+without a quantum computer. Nobody else has checked these derivations. Both hold up to the birthday
+bound of the 128-bit block, counted within each file and added up over the files: a file of a few
+times 2^64 blocks (256 EiB and more), or a few times 2^96 files of 1 MiB, whose plaintext is known
+can be told from random data, which gives no key. The figures for AES-256 are those of the papers
+that ANALYSIS.md names, cited from memory, and this project has made no cryptanalysis of AES-256 of
+its own.
 
 Named, because the test machines cannot show them (details in [TESTING.md](TESTING.md)):
 
