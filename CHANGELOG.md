@@ -10,6 +10,18 @@ the text of the GitHub Release (the skill make-release, `.github/skills/make-rel
 
 ## [Unreleased]
 
+## [1.2.3] - 2026-12-21
+
+The file format is unchanged: HappyAES 1.0.0. The program is unchanged. The release is a CI test run: it
+takes the release workflow through its builds, tests, interop, attestations and publication on the Linux,
+macOS and Windows runners.
+
+### Documentation
+
+- **README.md**: the strength figures are those of the best attacks known.
+- **SECURITY.md**: the strength figures come from the proofs of ANALYSIS.md section 3, and it says what
+  those proofs assume.
+
 ## [1.2.2] - 2026-12-21
 
 The file format is unchanged: HappyAES 1.0.0. The program itself is unchanged; the release carries the
