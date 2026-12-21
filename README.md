@@ -213,7 +213,7 @@ What you get, with a key file of random keys:
 
 What you pay:
 
-- **Review.** HappyAES is a hobby project. Its figures are estimates from [ANALYSIS.md](ANALYSIS.md), not proofs, and no person other than the author has reviewed the construction. They hold for a key file of random keys; with a phrase, the phrase sets the strength (section 7). The security analysis of the program and its code was done by Claude Fable 5.2.
+- **Review.** HappyAES is a hobby project, and no person other than the author has reviewed the construction. The figures above are those of the best attacks known: no attack on the scheme is known that does better than trying every key. How far they are proven, and from which assumptions, is in [ANALYSIS.md](ANALYSIS.md), section 3. They hold for a key file of random keys; with a phrase, the phrase sets the strength (section 7). The security analysis of the program and its code was done by Claude Fable 5.2.
 
 If you need a standard, reviewed construction, use AES-256-GCM or ChaCha20-Poly1305 from a reviewed library. HappyAES has AES-256 at its core, and that does not make it a standard mode: the tweaked chaining around AES-256 and the key derivation are HappyAES's own. [ANALYSIS.md](ANALYSIS.md), section 12.1, puts the attacks on AES-256-GCM beside those on HappyAES, each with its work, data and memory.
 

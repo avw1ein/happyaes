@@ -101,10 +101,11 @@ against the vectors of their standards, the two AES-256 implementations against 
 the keys, the tweaks, the cipher and the files of the format against known answers computed by an
 independent implementation; they do not show that the construction is sound.
 
-The strength figures are estimates from [ANALYSIS.md](ANALYSIS.md), not proofs. What the argument
-assumes is not proved: that HMAC-SHA-256 gives keys and tweaks that are independent, and that
-AES-256 under the key of a file cannot be told from a random permutation by its values at random
-inputs. ANALYSIS.md, section 3.1, derives the confidentiality and the integrity of a file from these
+The strength figures come from proofs in [ANALYSIS.md](ANALYSIS.md) that rest on assumptions about
+the two primitives, as the proofs of the standard modes do; the quantum figure, 2^128, is a count of
+Grover's algorithm, not a proof. What the proofs assume is not proved: that HMAC-SHA-256 gives keys
+and tweaks that are independent, and that AES-256 under the key of a file cannot be told from a
+random permutation by its values at random inputs. ANALYSIS.md, section 3.1, derives the confidentiality and the integrity of a file from these
 two assumptions, for a key file. Section 3.2 derives them at the 2^256 of the key search, with no
 factor of the number of files, and section 3.3 at about the same for many key files (2^255.4 for
 2^64 files in all), with no factor of their number, in a model that takes HMAC-SHA-256 for a keyed
