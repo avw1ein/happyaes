@@ -10,6 +10,11 @@ the text of the GitHub Release (the skill make-release, `.github/skills/make-rel
 
 ## [Unreleased]
 
+## [1.2.2] - 2026-12-21
+
+The file format is unchanged: HappyAES 1.0.0. The program itself is unchanged; the release carries the
+analysis of the security argument for many key files and the tools that check its figures.
+
 ### Documentation
 
 - **ANALYSIS.md, section 3.3**: the bound for many key files, in the model of section 3.2: about
