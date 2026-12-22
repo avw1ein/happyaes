@@ -117,8 +117,9 @@
     \expandafter\book@ifbegun\expandafter\book@LToutput\expandafter\book@LTbefore
   \fi}
 % The page breaks before the table: it goes out without the foot, and the next page gets no head.
+% It is filled with \vfil: glue that shrinks without end stops the marks of older LaTeX kernels.
 \def\book@LTbefore{%
-  \setbox\@cclv\vbox{\unvbox\@cclv\vss}%
+  \setbox\@cclv\vbox{\unvbox\@cclv\vfil}%
   \@makecol
   \csname @expl@@@mark@update@singlecol@structures@@\endcsname
   \@outputpage
