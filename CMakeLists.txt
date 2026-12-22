@@ -55,6 +55,7 @@ option(HAPPYAES_SANITIZE "Build with AddressSanitizer and UndefinedBehaviorSanit
 option(HAPPYAES_HW_AES "Build the AES code for the AES instructions of the CPU (AES-NI on x86-64, the ARMv8 Cryptography Extensions on arm64), which the program uses where the CPU has them; OFF builds the portable bitsliced AES only" ON)
 set(HAPPYAES_REGENERATE_UNICODE "" CACHE PATH
     "Directory with the Unicode data files of the pinned version (tools/fetch_ucd.sh fills it); adds the targets regenerate_unicode and check_unicode and the test unicode_check")
+option(HAPPYAES_BOOK "Add the targets book, which builds the book HappyAES.pdf from the manuscript in doc/book into book/ of the build directory (needs pandoc and LuaLaTeX), and book_check, which lists the sections of the documents that changed since the book was written (doc/README.md)" OFF)
 
 # GCC or Clang on Linux, Apple clang on macOS; MSVC on Windows (the release), and MinGW-w64 GCC for the
 # compile check of the Windows code on Linux (the preset mingw-x86_64). -O2 (not -O3), and no -DNDEBUG.
@@ -216,6 +217,24 @@ if(HAPPYAES_REGENERATE_UNICODE)
     COMMAND unicode_conformance ${UCD}/NormalizationTest.txt
     DEPENDS gen_unicode unicode_conformance
     COMMENT "Checking src/unicode_tables.h against the Unicode data"
+    VERBATIM)
+endif()
+
+# The book: HappyAES.pdf, set from the manuscript in doc/book (doc/README.md). The release workflow
+# builds it for a release, so this is never part of a normal build.
+if(HAPPYAES_BOOK)
+  find_program(HAPPYAES_BOOK_BASH bash REQUIRED)
+  set(HAPPYAES_BOOK_BUILD ${CMAKE_COMMAND} -E env BOOK_BUILD=${CMAKE_BINARY_DIR}/book
+      ${HAPPYAES_BOOK_BASH} ${CMAKE_CURRENT_SOURCE_DIR}/doc/book/build.sh)
+  add_custom_target(book
+    COMMAND ${HAPPYAES_BOOK_BUILD} pdf
+    COMMENT "Building the book"
+    USES_TERMINAL
+    VERBATIM)
+  add_custom_target(book_check
+    COMMAND ${HAPPYAES_BOOK_BUILD} check
+    COMMENT "Checking the book against the documents"
+    USES_TERMINAL
     VERBATIM)
 endif()
 

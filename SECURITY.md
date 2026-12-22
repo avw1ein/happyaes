@@ -12,7 +12,7 @@ HappyAES is a one-person project with no independent review. Expect a reply, not
 
 ## What is supported
 
-Release 1.2.3 and `main`, on Linux, macOS and Windows, each on x86-64 and on arm64. The program reads and writes one file
+Release 1.2.4 and `main`, on Linux, macOS and Windows, each on x86-64 and on arm64. The program reads and writes one file
 format, format 1.0.0 (one AES-256 layer, CBC with a 128-bit tweak per block, HMAC-SHA-256, a
 256-bit key). The format does not change: a change to the bytes of a file or to their meaning is a
 format with a name and magic bytes of its own, announced in the [changelog](CHANGELOG.md), so a
@@ -170,6 +170,11 @@ has none, and its notes say so), `happyaes-X.Y.Z-windows-x86_64.exe` and `happya
 not signed with a key of their own, the Windows binaries carry no Authenticode signature and the macOS
 binary is signed ad hoc and not notarized, so SmartScreen and Gatekeeper may warn about a downloaded copy; the attestations are what ties them to the tagged commit and
 the workflow that built them.
+
+The book, `happyaes-V-book.pdf`, is in `SHA256SUMS` as well and has one attestation, its build provenance:
+`gh attestation verify happyaes-V-book.pdf --repo avw1ein/happyaes`. V is the release whose workflow built
+it from the tagged commit; a release made without a new book carries the book of an earlier release,
+unchanged, with the attestation of that release, and its notes say so.
 
 ## Verifying a build
 

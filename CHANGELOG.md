@@ -10,6 +10,33 @@ the text of the GitHub Release (the skill make-release, `.github/skills/make-rel
 
 ## [Unreleased]
 
+## [1.2.4] - 2026-12-22
+
+The file format is unchanged: HappyAES 1.0.0. The program is unchanged. The release is the first that
+carries the book.
+
+### Added
+
+- **The book.** Everything that the documents say, as one PDF that stands alone and reads from start to
+  end: the program, the scheme, its analysis, the code and the tests. Its text is a manuscript of its own in
+  `doc/book`, a chapter to a file, set with pandoc and LuaLaTeX by `doc/book/build.sh`; with
+  `-DHAPPYAES_BOOK=ON` the targets `book` and `book_check` run it. `doc/book/build.sh check` lists the
+  sections of the documents that changed since they were carried into the book. `doc/README.md` describes
+  the build and the conventions of the manuscript.
+- **Every release carries the book.** With the repository variable `CI_BOOK` unset or `true`, the release
+  workflow checks that the book is in step with the documents, builds it from the tagged commit and attaches
+  it as `happyaes-X.Y.Z-book.pdf`, with its SHA-256 in `SHA256SUMS` and an attestation of its build
+  provenance. With `CI_BOOK` false, the release carries the book of the latest earlier release that has one,
+  unchanged, after checking its attestation, and its notes say so.
+- **The workflow `book.yml`** checks that the book is in step with the documents and builds it on a push of a
+  branch that changes the documents, the manuscript or the version, when `CI_BOOK` is not `false`; the PDF is
+  the artifact `book` of the run.
+
+### Changed
+
+- `doc/` counts as documents: the record of `tools/ci_record.sh` leaves it out of the fingerprint of the
+  code, and a push that changes only documents starts no build of the code.
+
 ## [1.2.3] - 2026-12-21
 
 The file format is unchanged: HappyAES 1.0.0. The program is unchanged. The release is a CI test run: it
