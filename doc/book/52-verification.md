@@ -161,6 +161,7 @@ file or a diagram without its figure; it runs no test of the program. What to lo
 | portable AES | the comparison of the two AES implementations |
 | static | the preloaded scan is left out (the scan binary scans) |
 | sanitizers | the residue scan, error 7 with too little memory, the stack scrub test and the locking tests; `ct_valgrind` is not built |
+| fuzzer | only `fuzz_parsers` and `fuzz_parsers_detects_a_fault` are built and run |
 | `arm64` under QEMU | error 7 with too little memory, `secret_map`, a kill while the output is written (QEMU has no seccomp filter); the preloaded scan, `ct_valgrind` and `ct_timing` are left out |
 | `s390x` under QEMU | `secret_map`, the comparison of the two AES implementations (the build has the portable AES only); only `primitives` and `interop` run |
 | `mingw-x86_64` | nothing runs: the Windows code is compiled and linked, and its hardening is read |
@@ -214,6 +215,8 @@ file or a diagram without its figure; it runs no test of the program. What to lo
 - that the construction is secure: the tests show that the code computes the format as it is written down
   and keeps its secrets; the strength of the format is the subject of @part:security, and nobody
   else has reviewed the construction;
+- that no input breaks a parser: `fuzz_parsers` runs for a minute on inputs of at most 4096 bytes, and its
+  inputs do not go through the Argon2 of a phrase;
 - that the output survives a power failure: no test cuts the power. That the data is flushed before the file
   gets its name and replaces the target is seen by hand, with `strace -e trace=fsync,linkat,rename`;
 - that the program stops with error 10 when the echo of a terminal cannot be switched off: the
