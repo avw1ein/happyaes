@@ -81,7 +81,7 @@ On Windows, in PowerShell (in `cmd.exe` the program is `happyaes.exe` and `type`
 Get-Content hello.txt
 ```
 
-`hello.txt`, `hello.haes` and `sample.key` are ASCII files. The examples in this book are written for a Unix shell (Linux, macOS); on Windows the program is `happyaes.exe`, and the arguments are the same.
+`hello.txt`, `hello.haes` and `sample.key` are ASCII files. The examples in this book are written for a Unix shell (Linux, macOS); on Windows the program is `happyaes.exe`, and the arguments are the same. On Linux and macOS a run with `sample.key` usually prints `WARNING: other users can read the key file: sample.key`: the file is public and has the mode of any other file of a checkout (@sec:rd-7-key-file).
 
 For a quick demonstration in normal style, encrypt and decrypt a file:
 
