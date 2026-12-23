@@ -13,6 +13,7 @@ the text of the GitHub Release (the skill make-release, `.github/skills/make-rel
 
 ### Documentation {-}
 
+- **@sec:rd-7-key-file**: a command that makes a key file with four random keys on Linux and macOS.
 - **@sec:an-3-2**: an evaluation of AES-256 is counted with the tweaks known and with the
   tweaks secret, and the bound takes the smaller count, the factor $\beta$ of $q_e$. With secret tweaks,
   $q_e$ evaluations of AES-256 alone meet one of $\sigma$ blocks with probability at most
