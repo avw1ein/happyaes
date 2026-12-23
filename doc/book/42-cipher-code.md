@@ -184,7 +184,7 @@ All failures end in `errorexit(code)`, which prints a message to stderr and thro
 |---|---|---|
 | 0 | | success |
 | 1 | `readfile`, `readkeyfile` | cannot read (open failure, directory, read error) |
-| 2 | `writefile` | cannot write (also refuses a symbolic link as output, on Windows any reparse point, and on Linux a FIFO that belongs to another user; the output is a temporary file (mode 0600 on Linux) that replaces the target only when complete, and is removed on every failure and when a signal ends the program while it writes; on Linux it has no name until it is complete, and on Windows it carries the mark that deletes it, so the system frees it when the process is ended) |
+| 2 | `writefile` | cannot write (also refuses a symbolic link as output, on Windows any reparse point, and on Linux a FIFO that belongs to another user; the output is a temporary file (mode 0600 on Linux) that replaces the target only when it is complete and flushed to the disk, and is removed on every failure and when a signal ends the program while it writes; on Linux it has no name until it is complete, and on Windows it carries the mark that deletes it, so the system frees it when the process is ended) |
 | 3 | `run`, `parse_args` | fewer than four or more than six arguments; no arguments at all prints the usage text |
 | 4 | `parse_args`, `wmain` | an invalid option, or an invalid value of `act=`; on Windows an argument that is not valid UTF-16 |
 | 5 | `readkeyfile` | faulty key file |

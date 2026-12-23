@@ -60,3 +60,5 @@ Measured on an Intel Core Ultra 7 265 under Linux, on one core, with program 1.0
 | A phrase with `argon2id` (2 GiB, 1 pass, 4 lanes) | adds about 1.8 s |
 | Peak memory with a phrase | 2.0 GiB |
 | File for a message of 1 byte | 88 bytes = 40 header + 16 block + 32 tag |
+
+The program flushes the output to the disk before the run ends. That is not in these times and depends on the drive: on this machine, with ext4 on an NVMe drive, it adds about 10 ms to a run.

@@ -191,7 +191,9 @@ file or a diagram without its figure; it runs no test of the program. What to lo
 - **Measured on the local machine** (x86-64 with AES-NI, the build of the `ci` preset): encrypting 16 MiB
   with a key file runs at 49 MB/s; 1 MiB takes 0.03 s each way and 16 MiB 0.34 s each way, and
   16 MiB takes 0.80 s to encrypt and 0.90 s to decrypt with `-DHAPPYAES_HW_AES=OFF`. A phrase adds about 7.6 s with Argon2i and about
-  1.8 s with Argon2id. The interop step logs the time of every file.
+  1.8 s with Argon2id. The flush of the output to the disk is not in
+  these times: it adds about 10 ms to a run of 1 MiB or of 16 MiB on ext4 on an NVMe drive (the median of 9
+  runs, with and without the flush). The interop step logs the time of every file.
 - **Measured on the runners** (program 1.2.0, commit 50c3734, `build.yml` and `constant-time.yml`):
   - One pass of AES-256 over data in memory on `macos-26` (the `universal` build): 56 MB/s with the
     portable code, 1863 MB/s with the AES instructions of the CPU; the sanitizer build of `ci` there, 12 and
@@ -212,6 +214,8 @@ file or a diagram without its figure; it runs no test of the program. What to lo
 - that the construction is secure: the tests show that the code computes the format as it is written down
   and keeps its secrets; the strength of the format is the subject of @part:security, and nobody
   else has reviewed the construction;
+- that the output survives a power failure: no test cuts the power. That the data is flushed before the file
+  gets its name and replaces the target is seen by hand, with `strace -e trace=fsync,linkat,rename`;
 - that the program stops with error 10 when the echo of a terminal cannot be switched off: the
   pseudo-terminals of the tests never refuse it;
 - that `mlock` of the 2 GiB table succeeds on a small machine: it fails silently, and the `requirelock` test
