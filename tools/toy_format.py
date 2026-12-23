@@ -39,12 +39,18 @@
 #      attacker's evaluations, whose exact probability of acceptance stays below (c + w + 2 + 2m')/2^k;
 #      and two files of one key file with one salt, one IV and one message, which reach about half of the
 #      term sigma(sigma-1)/((2^s-1)(2^b-1)).
+#   5. The two counts of an evaluation of E that meets a block (section 3.2, step 4), in world 4. An
+#      attacker that is told the input of a block reaches the count with known tweaks, q_e/2^k. An
+#      attacker that is not told it and makes no evaluation of R reaches the count with secret tweaks,
+#      2 sigma q_e/(2^b 2^k). An attacker that also guesses tweak keys has evaluated R under the tweak
+#      key and E under the AES key of one salt as often as the count q q_tw q_e/2^(2k) says, and meets a
+#      block of such a salt far less often: it needs the two right guesses in one evaluation.
 #
 # Parts 1 and 2 show that the lists of events are complete at these sizes; what the events cost is the
 # count of the derivation, which part 1 sets beside their frequencies for this attacker. Part 4 shows
-# what three attacks reach, not that no attack reaches more. The script needs Python 3 and nothing
-# else, takes no argument and about 15 seconds, and exits with 1 if a check fails. The runs have fixed
-# seeds.
+# what three attacks reach, not that no attack reaches more, and part 5 the same for the three attackers
+# of the two counts. The script needs Python 3 and nothing else, takes no argument and about 18
+# seconds, and exits with 1 if a check fails. The runs have fixed seeds.
 #
 #   tools/toy_format.py
 
@@ -625,5 +631,63 @@ check(abs(adv - exact) < 5 * sd and adv <= bound and adv > 0.4 * term,
       f"{q} files of one key file, one block and one message, {ns} salts and {nb} IVs: two of them with one salt and IV "
       f"are one file in the real world: advantage {adv:.4f} (expected {exact:.4f}), term sigma(sigma-1)/((2^s-1)(2^b-1)) "
       f"{term:.4f}, the whole bound {bound:.4f}")
+
+
+def meets(seed, way, k, b, s, q, n, qe):
+    """One key file makes q files of n blocks in world 4, and the attacker evaluates E under qe keys.
+    way "known": it is told the input of the first block of the first file and puts it to E under each key.
+    way "secret": it puts an input of its own to E under each key and evaluates R nowhere.
+    way "guess": it evaluates R under qe guesses of a tweak key at the message of the first block, and puts
+    to E under its i-th key the input that the i-th guess gives for the first block of the first file.
+    Returns whether an evaluation meets a block; whether R was evaluated under the tweak key and E under
+    the AES key of one salt; and whether an evaluation meets a block of a salt with both."""
+    w = World("w4", seed, k, b, s, 1)
+    rng = random.Random(H(seed, "meets", way))
+    first = [rng.randrange(w.vb) for _ in range(n)]
+    body, _ = w.seal(0, first)
+    for _ in range(q - 1):
+        w.seal(0, [rng.randrange(w.vb) for _ in range(n)])
+    keys, guesses = rng.sample(range(w.vk), qe), set()
+    if way == "known":
+        for g in keys:
+            w.eval_E(g, True, w.made[0][6][0][0])
+    elif way == "secret":
+        for g in keys:
+            w.eval_E(g, True, rng.randrange(w.vb))
+    else:
+        guesses = set(rng.sample(range(w.vk), qe))
+        for g, tk in zip(keys, sorted(guesses)):
+            w.eval_E(g, True, first[0] ^ body[2] ^ (w.eval_R(tk, ("block", 0)) % w.vb))
+    both = {f[2] for f in w.made if f[5] in keys and w.rho(0, ("tweak", f[2])) in guesses}
+    met_both = False
+    for key, forward, x, v in w.a_E:
+        for f in w.made:
+            if f[5] == key and f[2] in both and (x in {y for y, _ in f[6]} or v in {z for _, z in f[6]}):
+                met_both = True
+    return "E meets a block" in events_4(w), bool(both), met_both
+
+
+print("5. The two counts of an evaluation of E that meets a block, in world 4")
+k, b, s, q, n, qe, trials = 8, 6, 6, 2, 2, 16, 20000
+sigma = q * n
+first_count = qe / 2**k * (1 + sigma * (sigma + 7) / (2 * (2**b - 1)))
+second_a, second_b = 2 * sigma * qe / (2**b * 2**k), q * qe * qe / 2 ** (2 * k)
+res = {way: [meets(seed, way, k, b, s, q, n, qe) for seed in range(trials)] for way in ("known", "secret", "guess")}
+rate = {way: [sum(r[i] for r in rs) / trials for i in range(3)] for way, rs in res.items()}
+sd = {way: math.sqrt(max(rate[way][0], 1 / trials) / trials) for way in res}
+print(f"        {q} files of {n} blocks, keys of {k} bits, blocks of {b} bits, q_e = {qe}, and q_tw = {qe} for the "
+      f"attacker that guesses tweak keys")
+check(rate["known"][0] <= first_count + 3 * sd["known"] and rate["known"][0] > 0.9 * qe / 2**k - 3 * sd["known"],
+      f"told the input of a block: an evaluation meets a block in {rate['known'][0]:.4f} of the runs; q_e/2^k = "
+      f"{qe / 2**k:.4f}, the count with known tweaks {first_count:.4f}")
+check(rate["secret"][0] <= second_a + 3 * sd["secret"] and rate["secret"][0] > 0.7 * second_a,
+      f"not told it, no evaluation of R: in {rate['secret'][0]:.4f} of the runs; the count with secret tweaks, "
+      f"2 sigma q_e/(2^b 2^k) = {second_a:.4f}")
+check(rate["guess"][0] <= second_a + second_b + 3 * sd["guess"] and abs(rate["guess"][1] - second_b) < 0.25 * second_b
+      and rate["guess"][2] < 0.25 * second_b,
+      f"with guesses of the tweak key: in {rate['guess'][0]:.4f} of the runs, within the two parts of the count, "
+      f"{second_a:.4f} + {second_b:.4f}; R under the tweak key and E under the AES key of one salt in "
+      f"{rate['guess'][1]:.4f}, where the count q q_tw q_e/2^(2k) is {second_b:.4f}; an evaluation meets a block of "
+      f"such a salt in {rate['guess'][2]:.4f}")
 
 sys.exit(1 if failed else 0)

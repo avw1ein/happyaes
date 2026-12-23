@@ -11,6 +11,20 @@ the text of the GitHub Release (the skill make-release, `.github/skills/make-rel
 
 ## Unreleased {#sec:cl-unreleased}
 
+### Documentation {-}
+
+- **@sec:an-3-2**: an evaluation of AES-256 is counted with the tweaks known and with the
+  tweaks secret, and the bound takes the smaller count, the factor $\beta$ of $q_e$. With secret tweaks,
+  $q_e$ evaluations of AES-256 alone meet one of $\sigma$ blocks with probability at most
+  $\sigma q_e/2^{383}$: the search of @sec:an-7-1 for an AES key with the input of a block, as a term of
+  the bound. The term of HMAC-SHA-256 counts the evaluations at the messages of the keys and of the tags.
+  @Sec:an-3-3 has the same factor.
+- **@sec:an-3-2**: the bound from HMAC-SHA-256 as a PRF for many keys at once, with AES-256
+  alone as an ideal cipher: with no factor of the number of files, and about $2^{254.4}$ if the key search
+  is the best attack on HMAC-SHA-256.
+- **tools/bound_figures.py** checks the values of $\beta$, and **tools/toy_format.py** runs three attackers
+  of the two counts at toy sizes.
+
 ## Version 1.2.4 (2026-12-22) {#sec:cl-1-2-4}
 
 The file format is unchanged: HappyAES 1.0.0. The program is unchanged. The release is the first that

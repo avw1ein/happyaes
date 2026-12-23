@@ -8,8 +8,10 @@
 #
 #   1. section 3.1: the terms of the salts and of the blocks for 2^32 and 2^64 files, and the work at
 #      which the terms of the primitives reach 1;
-#   2. section 3.2: the term of two files with one salt, the bracket of q_e, and the numbers of files of
-#      one size at which the terms of the files and the blocks reach 1;
+#   2. section 3.2: the term of two files with one salt, the two values of the factor beta of q_e, the
+#      evaluations of AES-256 at which its term reaches 1, the work at which the bound from HMAC-SHA-256
+#      as a PRF reaches 1, and the numbers of files of one size at which the terms of the files and the
+#      blocks reach 1;
 #   3. section 3.3: the factor nu and the level 2^256/nu for 2^32 to 2^128 files made in all, the
 #      multicollision bound with 100! and with three evaluations, the constants of a foreign file, the
 #      term of the key files and that of two key files with one MAC key; and the figures of sections 7.5
@@ -102,7 +104,29 @@ check(round(lg(pair)) == -128, f"two files with one salt, 2^64 blocks in all: si
 sigma = 2**60
 bracket = Fraction(sigma * (sigma + 7), 2 * N)
 check(bracket < Fraction(1, 2**8) and sigma * 16 == 16 * 2**60,
-      f"below 2^60 blocks, 16 EiB, the bracket of q_e is below 1 + 2^{lg(bracket):.2f}, below 1 + 2^-8")
+      f"below 2^60 blocks, 16 EiB, the first value of beta is below 1 + 2^{lg(bracket):.2f}, below 1 + 2^-8")
+
+
+def beta(sigma, q, qtw):
+    """The factor of q_e of section 3.2: the smaller of the count with known tweaks and the count with
+    secret tweaks."""
+    known = 1 + Fraction(sigma * (sigma + 7), 2 * N)
+    secret = Fraction(sigma, 2**127) + Fraction(q * qtw, 2**256)
+    return min(known, secret), known, secret
+
+
+for e, shown in ((32, -95), (48, -79), (60, -67)):
+    v, known, secret = beta(2**e, 2**32, 2**96)  # q q_tw = 2^128
+    check(v == secret and round(lg(v)) == shown and round(256 - lg(v)) == 256 - shown,
+          f"2^{e} blocks in all, q q_tw = 2^128: beta = 2^{lg(v):.2f}, and beta q_e/2^256 is 1 at 2^{256 - lg(v):.2f} "
+          f"evaluations of AES-256")
+check(Fraction(2**383, 2**60) == 2**323 and Fraction(2 * 2**60, 2**128 * 2**256) == Fraction(2**60, 2**383),
+      "sections 3.2 and 7.1: 2 sigma/(2^128 2^256) is sigma/2^383, which for 2^60 blocks is 1 at 2^323 evaluations")
+q = 2**32
+v, known, secret = beta(2**60, q, 2**256 // q)
+check(v > 1 and beta(2**60, q, 2**200)[0] < Fraction(1, 2**23),
+      "beta is above 1 from q_tw = 2^256/q on, and below 2^-23 for 2^32 files, 2^60 blocks and q_tw = 2^200")
+check(round(256 - math.log2(3), 1) == 254.4, f"3 t/2^256 = 1 at t = 2^{256 - math.log2(3):.2f}: the bound from HMAC-SHA-256 as a PRF")
 
 
 def files_at_one(blocks):
