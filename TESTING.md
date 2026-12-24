@@ -1,4 +1,4 @@
-# HappyAES 1.2.4: tests and verification
+# HappyAES 1.2.5: tests and verification
 
 What is tested, how, why each test is built the way it is, and what the tests cannot show. For the
 code layout see [STRUCTURE.md](STRUCTURE.md); for the cryptographic reasoning, [ANALYSIS.md](ANALYSIS.md);

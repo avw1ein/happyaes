@@ -65,11 +65,12 @@ cl-1-2-3-documentation	717aa8a27af1601d	sec:cl-1-2-3	8e53af2
 cl-1-2-4	f4a990d782914074	sec:cl-1-2-4	8e53af2
 cl-1-2-4-added	612311b9dfe0778e	sec:cl-1-2-4	8e53af2
 cl-1-2-4-changed	7eb49a9c595b3644	sec:cl-1-2-4	8e53af2
+cl-1-2-5	b553865ceaa8cfd5	sec:cl-1-2-5	0153475
+cl-1-2-5-added	d6648167dacec7b9	sec:cl-1-2-5	0153475
+cl-1-2-5-changed	aef02d803d879d70	sec:cl-1-2-5	0153475
+cl-1-2-5-documentation	26bd93bd6837addb	sec:cl-1-2-5	0153475
 cl-lead	260b5782fe500b44	sec:cl-lead	8e53af2
 cl-unreleased	29e1e26b7452b063	sec:cl-unreleased	8e53af2
-cl-unreleased-added	d6648167dacec7b9	sec:cl-unreleased	c1bb037
-cl-unreleased-changed	aef02d803d879d70	sec:cl-unreleased	c1bb037
-cl-unreleased-documentation	26bd93bd6837addb	sec:cl-unreleased	c1bb037
 rd-1	a86f04e02547aa9f	sec:rd-1	8e53af2
 rd-1-first-run	628db6b900a9a994	sec:rd-1-first-run	c1bb037
 rd-1-get-the-program	35ac2f100fce1ae9	sec:rd-1-get-the-program	8e53af2
@@ -105,7 +106,7 @@ se-verifying-a-build	231cfe6559e9b366	sec:se-verifying-a-build	8e53af2
 se-verifying-a-download	c1359f31211ed309	sec:se-verifying-a-download	8e53af2
 se-what-happyaes-is-meant-to-protect	d75d8fed2ed80951	sec:se-what-happyaes-is-meant-to-protect	8e53af2
 se-what-has-not-been-verified	caa32b7804d223b1	sec:se-what-has-not-been-verified	8e53af2
-se-what-is-supported	aacae8fdbe4d57cd	sec:se-what-is-supported	8e53af2
+se-what-is-supported	6046bcd70ae04b81	sec:se-what-is-supported	0153475
 se-what-it-does-not-protect-against	a3edd43b4e819f21	sec:se-what-it-does-not-protect-against	8e53af2
 st-1	a3d8415bbdadc244	sec:st-1	8e53af2
 st-10	f3e2c939fbfb7d3c	sec:st-10	8e53af2

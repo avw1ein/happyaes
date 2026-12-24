@@ -11,6 +11,10 @@ the text of the GitHub Release (the skill make-release, `.github/skills/make-rel
 
 ## Unreleased {#sec:cl-unreleased}
 
+## Version 1.2.5 (2026-12-24) {#sec:cl-1-2-5}
+
+The file format is unchanged: HappyAES 1.0.0. Files of every system open on every other.
+
 ### Added {-}
 
 - **A warning about a key file that other users can read**, on Linux and macOS: the program names the file on
