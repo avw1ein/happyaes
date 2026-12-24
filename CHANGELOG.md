@@ -10,6 +10,13 @@ the text of the GitHub Release (the skill make-release, `.github/skills/make-rel
 
 ## [Unreleased]
 
+### Documentation
+
+- **ANALYSIS.md, sections 3.2, 12.1 and 15.3**: Theorem 10 of Backendal, Bellare, Günther and Scarlata
+  (CRYPTO 2023) beside the bound from HMAC-SHA-256 as a PRF. It reduces HMAC as a PRF for many keys, with no
+  factor of their number, to three assumptions on the compression function of SHA-256 for many keys at once,
+  which no result known there bounds. No level of the analysis changes with it.
+
 ## [1.2.5] - 2026-12-24
 
 The file format is unchanged: HappyAES 1.0.0. Files of every system open on every other.
