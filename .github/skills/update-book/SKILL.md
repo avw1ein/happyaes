@@ -109,8 +109,8 @@ workflows build the book for a push and for a release when the repository variab
   page stands between a line `::: whole` and a line `:::`, with an empty line on both sides.
 - **A heading stays with what it introduces:** followed by a table or a diagram, directly or after a
   paragraph of at most six lines, it goes to the next page with it when they do not fit on the rest
-  of the page; on a turned page it stands above the diagram. `filter.lua` and `book.tex` do this;
-  the manuscript needs nothing for it.
+  of the page; on a turned page it stands above the diagram. A paragraph that is only bold text
+  counts as a heading. `filter.lua` and `book.tex` do this; the manuscript needs nothing for it.
 - **A web address is printed**: `<https://...>`, or a DOI link whose text is the DOI. The build stops
   on a link that hides its address.
 - **A picture names no section by its number**: it names the subject, and the text next to it gives

@@ -17,6 +17,8 @@ the text of the GitHub Release (the skill make-release, `.github/skills/make-rel
   (CRYPTO 2023) beside the bound from HMAC-SHA-256 as a PRF. It reduces HMAC as a PRF for many keys, with no
   factor of their number, to three assumptions on the compression function of SHA-256 for many keys at once,
   which no result known there bounds. No level of the analysis changes with it.
+- **This book**: a paragraph in bold that introduces a table or a diagram goes to the next page with it when
+  they do not fit on the rest of the page, as a heading does.
 
 ## Version 1.2.5 (2026-12-24) {#sec:cl-1-2-5}
 

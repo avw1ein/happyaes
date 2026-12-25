@@ -1,3 +1,6 @@
+-- SPDX-License-Identifier: MIT
+-- Copyright (c) 2026 Andy van Wezel
+--
 -- Pandoc filter of the HappyAES book: turns the chapter files into the LaTeX that book.tex expects.
 --
 --   @sec:label, [@sec:a; @sec:b]   a reference by number: "section 9.4", "sections 9.4 and 12"
@@ -492,7 +495,8 @@ end
 
 -- A heading that is followed by a table, a text diagram or a diagram, directly or after one short
 -- paragraph, is not left at the foot of a page with what it introduces on the next one. Headings
--- that follow one another count as one.
+-- that follow one another count as one. A paragraph that is only bold text, as
+-- **Where the two stand level.**, counts as a heading.
 --  * A table or a text diagram: no page may break between them, so that the heading goes to the
 --    next page with the table (\BookKeepTable in book.tex). A table that may run over pages needs
 --    only its head and first row beside the heading. Nothing is kept together that would be taller
@@ -523,13 +527,29 @@ local function kept(b, after)
   end
 end
 
+-- A heading of level 2 or more, or a paragraph of bold text alone (with anchors and spaces).
+local function heading(b)
+  if not b then return false end
+  if b.t == 'Header' then return b.level >= 2 end
+  if b.t ~= 'Para' then return false end
+  local strong = 0
+  for _, x in ipairs(b.content) do
+    if x.t == 'Strong' then
+      strong = strong + 1
+    elseif not (x.t == 'Space' or x.t == 'SoftBreak' or (x.t == 'Span' and #x.content == 0)) then
+      return false
+    end
+  end
+  return strong == 1
+end
+
 local function keep_headings(doc)
   local b, out, i = doc.blocks, pandoc.Blocks({}), 1
   while i <= #b do
     local done = false
-    if b[i].t == 'Header' and b[i].level >= 2 then
+    if heading(b[i]) then
       local j = i
-      while b[j + 1] and b[j + 1].t == 'Header' and b[j + 1].level >= 2 do j = j + 1 end
+      while heading(b[j + 1]) do j = j + 1 end
       local k, para, extra = j + 1, nil, (j - i) * HEADING_PT
       if b[k] and (b[k].t == 'Para' or b[k].t == 'Plain') then
         local text = utils.stringify(b[k])
@@ -552,7 +572,9 @@ local function keep_headings(doc)
           :gsub('max totalheight=0%.84\\textheight', 'max totalheight=\\bookroom', 1))))
         done, i = true, k + 1
       elseif kind == 'figure' then
-        local level = ({ 'section', 'subsection', 'subsubsection' })[b[i].level - 1] or 'paragraph'
+        -- a paragraph in bold has no space of its own above it
+        local level = b[i].t == 'Header'
+          and (({ 'section', 'subsection', 'subsubsection' })[b[i].level - 1] or 'paragraph') or ''
         out:insert(pandoc.RawBlock('latex', '\\BookKeepFrom{' .. level .. '}'))
         headings()
         if para then

@@ -163,8 +163,9 @@
 % A diagram: \BookFit measures it at its scale and, when it does not fit on the rest of the page,
 % makes it smaller, down to the share #4 of its size, if that keeps it on this page; \BookGraphic
 % sets it. #3 is the room that a caption takes. \BookKeepFrom comes before a heading that introduces
-% the diagram (filter.lua; #1 is section, subsection or subsubsection) and notes how full the page
-% is, without the space above the heading, which a new page drops. \BookFit then keeps the heading,
+% the diagram (filter.lua; #1 is section, subsection or subsubsection, and empty for a paragraph in
+% bold, which has no space of its own above it) and notes how full the page is, without the space
+% above the heading, which a new page drops. \BookFit then keeps the heading,
 % the short paragraph under it and the diagram on one page when they fit on this page or on the
 % next, where the diagram may be set smaller, down to the share #4 again; otherwise the page may
 % break before the diagram.

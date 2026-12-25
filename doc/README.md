@@ -151,7 +151,8 @@ The chapters are pandoc Markdown. Formulas are written as in the documents, `$..
   or a diagram, directly or after a paragraph of at most six lines, is not left at the foot of a page
   with what it introduces on the next one: when they do not fit on the rest of the page, the heading
   goes to the next page with them, and that page ends early. Headings that follow one another count
-  as one. A diagram may be set smaller to stay with its heading, as far as it may to stay on a page.
+  as one. A paragraph that is only bold text, such as `**Where the two stand level.**`, counts as a
+  heading. A diagram may be set smaller to stay with its heading, as far as it may to stay on a page.
   A diagram on a turned page has the heading and the paragraph above it on that page. The filter and
   `book.tex` do this; the manuscript needs nothing for it.
 - **A picture names no section by its number.** The numbers of the book come from LaTeX, and a
