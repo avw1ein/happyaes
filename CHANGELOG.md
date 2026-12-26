@@ -10,6 +10,10 @@ the text of the GitHub Release (the skill make-release, `.github/skills/make-rel
 
 ## [Unreleased]
 
+## [1.2.6] - 2026-12-26
+
+The file format is unchanged: HappyAES 1.0.0. The program is unchanged.
+
 ### Documentation
 
 - **ANALYSIS.md, sections 3.2, 12.1 and 15.3**: Theorem 10 of Backendal, Bellare, Günther and Scarlata
