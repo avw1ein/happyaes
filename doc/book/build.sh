@@ -269,6 +269,9 @@ cmd_pdf() {
   if grep -E 'Reference .* undefined|multiply defined|Label .* multiply' "$log" | LC_ALL=C sort -u | head -n 40 | grep .; then
     die "the book has references without a target or labels used twice"
   fi
+  if grep -q 'There were undefined references' "$log"; then   # a range from a chapter to a section: "??"
+    die "a reference is printed as ??: the two ends of a range must both be chapters or both be sections"
+  fi
   if grep -A3 'Overfull \\vbox' "$log" | head -n 20 | grep .; then
     die "something is taller than its page (a table that is kept whole, a diagram): see ${log#"$root"/}"
   fi

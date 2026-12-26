@@ -120,7 +120,8 @@ The chapters are pandoc Markdown. Formulas are written as in the documents, `$..
   document says "ANALYSIS.md, section 3.2", the book refers to its own section. A file of the
   repository is named in code, `src/keys.cpp`, where the text is about that file.
 - **References** are written with the label: `@sec:an-3-2` gives "section 10.2", `[@sec:an-3-1; @sec:an-7-5]`
-  gives "sections 10.1 and 12.2.5", and `[@sec:an-3-1; to @sec:an-3-3]` gives "sections 10.1 to 10.3". With
+  gives "sections 10.1 and 12.2.5", and `[@sec:an-3-1; to @sec:an-3-3]` gives "sections 10.1 to 10.3"; the two
+  ends of a range are both chapters or both sections, and the build stops otherwise. With
   a capital, `@Sec:an-3-2`, the word starts a sentence. Chapters have labels that start with `ch:`,
   parts with `part:`, figures with `fig:`; a section of a document that became a chapter keeps its
   `sec:` label, and the reference then says "chapter". The numbers come from LaTeX, so no heading and

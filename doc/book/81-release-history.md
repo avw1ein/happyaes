@@ -11,6 +11,11 @@ the text of the GitHub Release (the skill make-release, `.github/skills/make-rel
 
 ## Unreleased {#sec:cl-unreleased}
 
+### Documentation {-}
+
+- **The build of the book** stops on a reference that would be printed as `??`, as a range from a chapter to a
+  section is; the two ends of a range are both chapters or both sections.
+
 ## Version 1.2.6 (2026-12-26) {#sec:cl-1-2-6}
 
 The file format is unchanged: HappyAES 1.0.0. The program is unchanged.

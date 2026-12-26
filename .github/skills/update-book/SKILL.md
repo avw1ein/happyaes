@@ -93,7 +93,8 @@ workflows build the book for a push and for a release when the repository variab
   named in code (`src/keys.cpp`) where the text is about that file. The filter stops the build
   otherwise, and on a reference without a target.
 - **References:** `@sec:id` gives "section 10.2"; `[@sec:a; @sec:b]` "sections 10.1 and 12.2.5";
-  `[@sec:a; to @sec:b]` "sections 10.1 to 10.3"; `@Sec:id` starts a sentence. Chapters are `@ch:...`,
+  `[@sec:a; to @sec:b]` "sections 10.1 to 10.3", with two chapters or two
+  sections as its ends (a mixed range prints `??`, and the build stops); `@Sec:id` starts a sentence. Chapters are `@ch:...`,
   parts `@part:...`, figures `@fig:...`. No number is written by hand, in a heading or in a reference.
 - **Headings:** `#` chapter, `##` section, `###` subsection, each with its label after the title.
 - **Literature:** entries in `84-references.md` with `<a id="ref-name"></a>`; cited as

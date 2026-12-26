@@ -1,6 +1,6 @@
 # AES-256 {#sec:an-11}
 
-[@Sec:an-3; to @sec:an-10] treat AES-256 as a random permutation for every key. This section says what is known about the real cipher, how each known property meets the scheme, and what the scheme needs from it. The results quoted are the standard ones of the open literature and are cited from memory, not checked against the papers; what is said of the key expansion in @sec:an-11-5 follows the text of the standard.
+[@Sec:an-3; to @ch:mode] treat AES-256 as a random permutation for every key. This section says what is known about the real cipher, how each known property meets the scheme, and what the scheme needs from it. The results quoted are the standard ones of the open literature and are cited from memory, not checked against the papers; what is said of the key expansion in @sec:an-11-5 follows the text of the standard.
 
 ## The cipher and this implementation {#sec:an-11-1}
 
