@@ -61,10 +61,36 @@ uint64_t available_memory();
 // True if the CPU has the AES instructions that aes_x86.cpp or aes_arm.cpp use: AES-NI on x86-64, the
 // ARMv8 Cryptography Extensions on arm64. False on any other CPU.
 bool cpu_has_aes();
+// True if the CPU has the SHA-256 instructions that sha256_x86.cpp or sha256_arm.cpp use: the SHA
+// extensions with SSSE3 and SSE4.1 on x86-64, the SHA-256 instructions of the ARMv8 Cryptography
+// Extensions on arm64. False on any other CPU.
+bool cpu_has_sha256();
+
+// The number of CPUs that this process may run on: those of its affinity where the OS keeps one, at
+// least 1.
+unsigned usable_cpus();
+// A thread of the program besides the main thread. start_thread runs fn(arg) on a new thread and returns
+// false, with nothing to join, if the OS gives none; join_thread waits until it has ended. The thread
+// gets what harden_process sets for a thread: data-independent timing (arm64 DIT) and, on Windows, the
+// access control list that keeps other processes of the same user out of it. Its stack holds what it
+// computes: the stack is locked in RAM where the limit allows, and the thread wipes it below its first
+// frame before it ends, as scrub_stack does for the main thread. On Linux and macOS the stack is a mapping
+// of this layer, kept out of core dumps, that join_thread unmaps (the C library would keep it for the
+// next thread); on Windows the system frees it.
+struct Thread {
+  void *impl = nullptr;
+};
+bool start_thread(Thread &t, void (*fn)(void *), void *arg);
+void join_thread(Thread &t);
+// For a loop that waits for another thread: pause_cpu tells the CPU so (a short pause), yield_thread
+// gives up the rest of the time slice.
+void pause_cpu();
+void yield_thread();
 
 // Disables core dumps and the attaching of debuggers by other processes of the same user, as far
 // as the OS lets a program do that, and switches the CPU to data-independent timing where it has
-// such a mode (arm64 DIT). Best effort, never fatal.
+// such a mode (arm64 DIT), for the calling thread; start_thread does the same for every thread it
+// starts. Best effort, never fatal.
 void harden_process();
 // Ends the process with this exit code without running the exit handlers, the destructors of
 // static objects or any other code of the C library. Call it last, after scrub_stack: the vector

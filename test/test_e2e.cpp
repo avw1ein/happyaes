@@ -267,8 +267,9 @@ void golden_files(const std::string &phrase, const std::string &utf8_phrase)
 
 void round_trips()
 {
-  // The sizes are around the block.
-  for (size_t size : { 0, 1, 15, 16, 17, 255, 256, 257, 1000, 5000 }) {
+  // The sizes are around the block, and from 300000 bytes on threads compute the tweaks ahead where the
+  // machine has more than one CPU (16 chunks of 16 KiB and more).
+  for (size_t size : { 0, 1, 15, 16, 17, 255, 256, 257, 1000, 5000, 300000, 1048593 }) {
     const std::string what = str((int)size) + " bytes";
     std::string data = random_bytes(size);
     put(T("in.bin"), data);
@@ -1117,8 +1118,10 @@ void round_key_marks(const uint8_t key[32], bool hardware, std::vector<std::stri
 }
 
 // The marks of a container that holds `plain`: the AES key, the tweak key and its keyed HMAC state, the
-// MAC key, the tweak of the first block, and, when asked, round keys of the AES key.
-std::vector<std::string> marks_of(const std::string &file, const KeyInput &keys, const std::string &plain, bool round_keys)
+// MAC key, the tweaks of the first two blocks, and, when asked, round keys of the AES key and the tweaks
+// of more pairs of blocks.
+std::vector<std::string> marks_of(const std::string &file, const KeyInput &keys, const std::string &plain, bool round_keys,
+                                  const std::vector<uint64_t> &pairs = std::vector<uint64_t>())
 {
   const std::string f = get(file);
   need(f.size() >= HDR + BLOCK + TAG && f.compare(0, 4, MAGIC_BYTES) == 0 && plain.size() >= BLOCK, file + " is not a container with a block of text");
@@ -1152,6 +1155,12 @@ std::vector<std::string> marks_of(const std::string &file, const KeyInput &keys,
     if (round_keys) {
       round_key_marks(km.aeskey, false, marks);
       if (Aes256::hardware_available()) round_key_marks(km.aeskey, true, marks);
+    }
+    for (uint64_t j : pairs) {
+      std::string msg = std::string(FORMAT_NAME " block");
+      for (int k = 0; k < 8; k++) msg += (char)(uint8_t)(j >> (56 - 8 * k));
+      tweakmac.mac((const uint8_t *)msg.data(), msg.size(), tweak);
+      marks.push_back(mask(tweak, 32));
     }
   });
   return marks;
@@ -1228,7 +1237,25 @@ void residue_with(const Scanner &sc, const std::string &nfc, const std::string &
     need(hits(joined(marks), exe, act("d", T("p5.bin"), T("p5.out"), "phrase"), phrase + "\n") == 0, "a derived key left in memory after phrase decryption");
     need(get(T("p5.out")) == rin, "residue test of the derived keys with a phrase: round trip");
   }
-  passed("no key that the program derives left in memory: AES key and round keys, tweak key, MAC key, tweak, the key bytes of a phrase");
+  // A file of 1 MiB, whose tweaks threads compute ahead where the machine has more than one CPU: the tweaks
+  // of pairs at its start, in its middle and at its end, which a thread computes there, on its stack and
+  // in the ring of chunks.
+  {
+    std::string big;
+    while (big.size() < (1u << 20)) big += rin;
+    put(T("big.txt"), big);
+    need(hits(kmarks, exe, act("e", T("big.txt"), T("big.bin"), R("sample.key"))) == 0, "key or plaintext left in memory after the encryption of 1 MiB");
+    KeyInput keys;
+    core("reading sample.key", [&] { readkeyfile(R("sample.key"), keys.key); });
+    const uint64_t pairs = (big.size() / BLOCK + 2) / 2;
+    std::vector<std::string> marks = marks_of(T("big.bin"), keys, big, false, { 1, pairs / 2, pairs - 1 });
+    marks.push_back(mask(&keys.key[0][0], 16));
+    marks.push_back(mask(PT));
+    need(hits(joined(marks), exe, act("d", T("big.bin"), T("big.out"), R("sample.key"))) == 0, "a derived key or a tweak left in memory after the decryption of 1 MiB");
+    need(get(T("big.out")) == big, "residue test of 1 MiB: round trip");
+  }
+  passed("no key that the program derives left in memory: AES key and round keys, tweak key, MAC key, tweak, the key bytes of a phrase, "
+         "and the tweaks of a file of 1 MiB");
 
   // The longest phrase: 1000 characters, 500 of ASCII and 500 of four bytes, all random, so that a
   // stale copy is recognisable by a few of them. The normalisation holds a phrase in other forms than
@@ -1296,6 +1323,15 @@ std::string interop_plain()
   return s + "\r\nline\rline\n";
 }
 
+// The text of the case "binary-keyfile-1mib": 1 MiB and more, so that threads compute the tweaks ahead
+// where the machine has more than one CPU.
+std::string interop_plain_1mib()
+{
+  std::string s;
+  while (s.size() < (1u << 20)) s += interop_plain();
+  return s.substr(0, (1u << 20) + 17);
+}
+
 enum InteropKey { KEY_FILE, ASCII_PHRASE, NFC_PHRASE };
 struct InteropCase {
   const char *name;
@@ -1308,6 +1344,7 @@ struct InteropCase {
 const char *const interop_default_kdf = "binary-ascii-phrase";
 const InteropCase interop_cases[] = {
   { "binary-keyfile", false, KEY_FILE, false },
+  { "binary-keyfile-1mib", false, KEY_FILE, false },
   { "armored-keyfile", true, KEY_FILE, false },
   { "binary-ascii-phrase", false, ASCII_PHRASE, false },
   { "armored-ascii-phrase", true, ASCII_PHRASE, false },
@@ -1334,13 +1371,15 @@ void interop_make(const std::string &dir, const std::string &label)
   need(!tmp.empty(), "cannot make a temporary directory");
   const std::string plain = interop_plain();
   put(T("plain.bin"), plain);
+  put(T("plain-1mib.bin"), interop_plain_1mib());
   auto out_of = [&](const InteropCase &c) { return dir + "/" + label + "." + c.name + ".haes"; };
   auto made = [&](const InteropCase &c, long long ms) { printf("ok: %s %s (%lld ms)\n", label.c_str(), c.name, ms); };
   for (const InteropCase &c : interop_cases) {
     if (c.shell) continue;
     const std::string phrase = c.key == ASCII_PHRASE ? interop_ascii_phrase : strcmp(c.name, "armored-other-phrase") == 0 ? other_phrase() : nfc_phrase();
     auto t0 = std::chrono::steady_clock::now();
-    std::vector<std::string> args = act(c.armored ? "em" : "e", T("plain.bin"), out_of(c), c.key == KEY_FILE ? R("sample.key") : "phrase");
+    const bool large = strcmp(c.name, "binary-keyfile-1mib") == 0;
+    std::vector<std::string> args = act(c.armored ? "em" : "e", T(large ? "plain-1mib.bin" : "plain.bin"), out_of(c), c.key == KEY_FILE ? R("sample.key") : "phrase");
     if (c.key != KEY_FILE && strcmp(c.name, interop_default_kdf) != 0) args.push_back("argon2id");
     sd_ok(args, label + " " + c.name, with_stdin(c.key == KEY_FILE ? std::string() : phrase + "\n"));
     made(c, milliseconds_since(t0));
@@ -1402,7 +1441,7 @@ void interop_check(const std::string &dir, const std::string &labels)
 {
   tmp = make_temp_dir();
   need(!tmp.empty(), "cannot make a temporary directory");
-  const std::string plain = interop_plain();
+  const std::string plain = interop_plain(), plain_1mib = interop_plain_1mib();
   std::vector<std::string> names;
   need(list_dir(dir, names), "cannot read the directory " + dir);
   std::set<std::string> seen;
@@ -1434,7 +1473,7 @@ void interop_check(const std::string &dir, const std::string &labels)
     RunResult r = sd(act(found->armored ? "dm" : "d", dir + "/" + file, T("out.bin"), found->key == KEY_FILE ? R("sample.key") : "phrase"),
                      with_stdin(found->key == KEY_FILE ? std::string() : phrase + "\n"));
     std::string got;
-    if (r.code == 0 && slurp(T("out.bin"), got) && got == plain) printf("ok: %s (%lld ms)\n", file.c_str(), milliseconds_since(t0));
+    if (r.code == 0 && slurp(T("out.bin"), got) && got == (strcmp(found->name, "binary-keyfile-1mib") == 0 ? plain_1mib : plain)) printf("ok: %s (%lld ms)\n", file.c_str(), milliseconds_since(t0));
     else {
       printf("FAIL: %s (exit code %d, %zu bytes): %s\n", file.c_str(), r.code, got.size(), r.err.c_str());
       failures++;

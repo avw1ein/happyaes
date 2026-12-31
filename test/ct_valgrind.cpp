@@ -10,11 +10,14 @@
 // Run alone the program only exercises the same code and prints ok.
 //
 // In scope: the key schedule and the layer of AES-256 (the portable code, and the glue around the AES
-// instructions of the CPU where the build and the CPU have them), SHA-256, HMAC, BLAKE2b, the MAC
-// compare, the hex decoding of key files, the key derivation from a key file and from a phrase through
-// Argon2i, the cipher in CBC mode with its tweaks, padding, and seal. The canonical form of a phrase (the
-// UTF-8 check, the normalisation, the count of its characters), with the phrase secret: only whether the
-// phrase can be used and how long its canonical form is are made public.
+// instructions of the CPU where the build and the CPU have them), SHA-256 and HMAC (the portable code,
+// and the code for the SHA instructions where the build and the CPU have them: Valgrind on x86-64 does
+// not offer the SHA extensions to the program it runs, so there only the portable code runs), BLAKE2b,
+// the MAC compare, the hex decoding of key files, the key derivation from a key file and from a phrase
+// through Argon2i, the cipher in CBC mode with its tweaks, also with threads that compute the tweaks
+// ahead, padding, and seal. The canonical form of a phrase (the UTF-8 check, the normalisation, the
+// count of its characters), with the phrase secret: only whether the phrase can be used and how long
+// its canonical form is are made public.
 // Out of scope, by design (STRUCTURE.md section 12): Argon2id in phrase mode (data-dependent addressing),
 // and what runs after authentication (unpad16 branches on the length, which is public).
 //
@@ -115,10 +118,16 @@ int main(int argc, char **argv)
     fill(key, sizeof key, 5);
     secret(msg, sizeof msg);
     secret(key, sizeof key);
-    Sha256 s;
-    s.update(msg, sizeof msg);
-    s.final(out);
-    declassify(out, 32);
+    for (int hardware = 0; hardware < (Sha256::hardware_available() ? 2 : 1); hardware++) {
+      Sha256 s(hardware == 1);
+      s.update(msg, sizeof msg);
+      s.final(out);
+      declassify(out, 32);
+      Hmac256(key, sizeof key, hardware == 1).mac(msg, sizeof msg, out);
+      declassify(out, 32);
+      Hmac256(msg, 100, hardware == 1).mac(msg, sizeof msg, out);  // a key longer than a block is hashed first
+      declassify(out, 32);
+    }
     Hmac256(key, sizeof key).mac(msg, sizeof msg, out);
     declassify(out, sizeof out);
     Blake2b b(64);
@@ -201,6 +210,17 @@ int main(int argc, char **argv)
     declassify(&km.lenmask, 1);
     unpad16(back, km.lenmask);
     expect(back == plain, "key file round trip");
+
+    // Two threads compute the tweaks of three chunks ahead of the chain, both ways.
+    Buf many(16 * (3 * 2 * TWEAK_CHUNK_PAIRS + 5));
+    fill(many.data(), many.size(), 37);
+    Buf ahead = many;
+    secret(ahead.data(), ahead.size());
+    c.cbc_encrypt(ahead.data(), ahead.size(), iv, 2);
+    declassify(ahead.data(), ahead.size());
+    c.cbc_decrypt(ahead.data(), ahead.size(), iv, 2);
+    declassify(ahead.data(), ahead.size());
+    expect(ahead == many, "round trip with tweaks computed ahead");
 
     uint8_t block[16], copy[16];
     fill(block, sizeof block, 36);

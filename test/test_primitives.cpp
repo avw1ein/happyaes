@@ -128,9 +128,9 @@ static std::string blake2b(const std::string &m, size_t n)
   return hex(o, n);
 }
 
-static std::string sha256(const std::string &m)
+static std::string sha256(const std::string &m, bool hardware = Sha256::hardware_available())
 {
-  Sha256 s;
+  Sha256 s(hardware);
   uint8_t o[32];
   s.update((const uint8_t *)m.data(), m.size());
   s.final(o);
@@ -346,6 +346,50 @@ int main()
   const std::string longmsg = "Test Using Larger Than Block-Size Key - Hash Key First";
   Hmac256(Buf(131, 0xaa).data(), 131).mac((const uint8_t *)longmsg.data(), longmsg.size(), mac256);
   check("hmac-sha256 rfc4231 #6", hex(mac256, 32), "60e431591ee0b67f0d8a26aacbf5b77f8e0bc6213728c5140546040f0ee37f54");
+
+  // The same with each implementation of SHA-256: the portable code always, and the code for the SHA
+  // instructions where the build and the CPU have them. Then random messages of up to 1000 bytes, fed
+  // whole and in random pieces: the same digest every way, and with both implementations.
+  {
+    const bool hw = Sha256::hardware_available();
+    for (int path = 0; path < (hw ? 2 : 1); path++) {
+      const bool hardware = path == 1;
+      const std::string name = hardware ? "sha256 (CPU instructions) " : "sha256 (portable) ";
+      check((name + "empty").c_str(), sha256("", hardware), "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+      check((name + "abc").c_str(), sha256("abc", hardware), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+      check((name + "two blocks").c_str(), sha256("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq", hardware),
+            "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1");
+      check((name + "a million a").c_str(), sha256(std::string(1000000, 'a'), hardware), "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0");
+      Hmac256((const uint8_t *)"Jefe", 4, hardware).mac((const uint8_t *)msg.data(), msg.size(), mac256);
+      check((name + "hmac rfc4231 #2").c_str(), hex(mac256, 32), "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843");
+      Hmac256(Buf(131, 0xaa).data(), 131, hardware).mac((const uint8_t *)longmsg.data(), longmsg.size(), mac256);
+      check((name + "hmac rfc4231 #6").c_str(), hex(mac256, 32), "60e431591ee0b67f0d8a26aacbf5b77f8e0bc6213728c5140546040f0ee37f54");
+    }
+    for (int t = 0; t < 300; t++) {
+      uint8_t r[4];
+      randbytes(r, sizeof r);
+      Buf m((r[0] | r[1] << 8) % 1001);
+      randbytes(m.data(), m.size());
+      uint8_t whole[2][32], pieces[32];
+      for (int path = 0; path < (hw ? 2 : 1); path++) {
+        Sha256 a(path == 1), b(path == 1);
+        a.update(m.data(), m.size());
+        a.final(whole[path]);
+        for (size_t at = 0; at < m.size();) {
+          uint8_t k;
+          randbytes(&k, 1);
+          const size_t n = std::min<size_t>(m.size() - at, k % 4 == 0 ? k : k % 70);
+          b.update(m.data() + at, n);
+          at += n;
+        }
+        b.final(pieces);
+        if (memcmp(whole[path], pieces, 32)) { printf("FAIL: sha256 of %zu bytes in pieces (%s)\n", m.size(), path ? "CPU instructions" : "portable"); fails++; break; }
+      }
+      if (hw && memcmp(whole[0], whole[1], 32)) { printf("FAIL: sha256: portable and CPU instructions differ for %zu bytes\n", m.size()); fails++; break; }
+    }
+    if (!hw) puts("skipped: SHA-256 portable code against the SHA instructions of the CPU (the build or the CPU has none)");
+    puts(hw ? "info: SHA-256: the program uses the SHA instructions of the CPU here" : "info: SHA-256: the program uses the portable code here");
+  }
 
   // Argon2id: the RFC 9106 vector (with secret and associated data) and the reference
   // implementation's test vectors (phc-winner-argon2, src/test.c, version 0x13).
@@ -838,6 +882,53 @@ int main()
     r[0]->~HappyAesCipher();
     r[1]->~HappyAesCipher();
     if (!differ || memcmp(room[0], room[1], sizeof room[0]) != 0) { puts("FAIL: keys are left behind by the destructor of the cipher"); fails++; }
+  }
+
+  // The tweaks computed ahead by threads: for every number of workers the bytes of a plain CBC written
+  // here, block by block with tweak_pair and encrypt_block, around the ends of a chunk and of the ring
+  // of 2 * workers + 2 chunks; and decryption back. More workers than TWEAK_MAX_WORKERS are that many.
+  {
+    uint8_t aeskey[32], tweakkey[32], iv16[16];
+    randbytes(aeskey, sizeof aeskey);
+    randbytes(tweakkey, sizeof tweakkey);
+    randbytes(iv16, sizeof iv16);
+    const HappyAesCipher c(aeskey, tweakkey);
+    const size_t CB = 2 * TWEAK_CHUNK_PAIRS;  // the blocks of a chunk
+    for (size_t blocks : { (size_t)1, (size_t)2, (size_t)3, (size_t)5, CB - 1, CB + 1, 2 * CB, 2 * CB + 1, 10 * CB + 3, (size_t)40001 }) {
+      Buf plain(16 * blocks), want;
+      randbytes(plain.data(), plain.size());
+      want = plain;
+      uint8_t prev[16], t[32];
+      memcpy(prev, iv16, 16);
+      for (size_t i = 0; i < blocks; i++) {
+        if (i % 2 == 0) c.tweak_pair(i / 2, t);
+        uint8_t *b = &want[16 * i];
+        for (int k = 0; k < 16; k++) b[k] ^= prev[k] ^ t[16 * (i % 2) + k];
+        c.encrypt_block(b);
+        for (int k = 0; k < 16; k++) b[k] ^= t[16 * (i % 2) + k];
+        memcpy(prev, b, 16);
+      }
+      for (unsigned workers : { 0u, 1u, 2u, 4u, 7u }) {
+        Buf x = plain;
+        c.cbc_encrypt(x.data(), x.size(), iv16, workers);
+        if (x != want) { printf("FAIL: CBC of %zu blocks with %u workers is not the plain CBC\n", blocks, workers); fails++; }
+        c.cbc_decrypt(x.data(), x.size(), iv16, workers);
+        if (x != plain) { printf("FAIL: CBC of %zu blocks with %u workers does not decrypt\n", blocks, workers); fails++; }
+      }
+    }
+
+    // The number of workers: none on one CPU, one CPU for the chain, at most four, none for a file of
+    // fewer than 16 chunks (256 KiB).
+    const size_t big = 64 * CB, least = 15 * CB + 1;
+    struct { unsigned cpus; size_t blocks; unsigned want; } cases[] = {
+      { 1, big, 0 }, { 2, big, 1 }, { 3, big, 2 }, { 4, big, 3 }, { 5, big, 4 }, { 64, big, 4 },
+      { 8, least - 1, 0 }, { 8, least, 4 }, { 2, least, 1 }, { 0, big, 0 }, { 8, 0, 0 }, { 8, 1, 0 },
+    };
+    for (auto &k : cases)
+      if (tweak_workers(k.cpus, k.blocks) != k.want) { printf("FAIL: tweak_workers(%u, %zu) is %u, not %u\n", k.cpus, k.blocks, tweak_workers(k.cpus, k.blocks), k.want); fails++; }
+    const unsigned cpus = usable_cpus();
+    if (cpus < 1) { puts("FAIL: usable_cpus is 0"); fails++; }
+    printf("info: this process may use %u CPUs; a file of 1 MiB gets %u threads that compute tweaks ahead\n", cpus, tweak_workers(cpus, 65536));
   }
 
   // The keys: a changed bit of the 32 key bytes or of the salt changes every key, the three keys differ
@@ -1523,7 +1614,7 @@ int main()
 
   if (fails) return 1;
   puts("ok: BLAKE2b, SHA-256, HMAC-SHA-256, Argon2id, Argon2i, AES-256 and CRC-32 known answers; KDF bounds; AES S-box circuits exhaustive; "
-       "AES portable code and CPU instructions agree; keys, block, tweak and CBC known answers; padding; container; "
+       "AES and SHA-256 portable code and CPU instructions agree; SHA-256 in pieces; keys, block, tweak and CBC known answers; CBC with the tweaks computed ahead by 0 to 7 threads; the number of threads; padding; container; "
        "key, salt, tweak key and tweak dependence; avalanche both ways; what the destructors leave; fresh salt and IV per container; "
        "the magic and the e-mail text; errors as exceptions; key file parser; secret buffers; "
        "key files and e-mail text in other line endings and encodings; normalisation; phrase canonical form; "

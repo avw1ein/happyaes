@@ -29,7 +29,8 @@ on:
     branches: ['**']
     paths:
       - 'src/aes*'
-      - 'src/sha256.*'
+      - 'src/sha256*'
+      - 'src/platform*'
       - 'src/blake2b.*'
       - 'src/kdf.*'
       - 'src/common.*'

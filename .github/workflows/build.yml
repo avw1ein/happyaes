@@ -174,18 +174,34 @@ jobs:
           ldd build/ci/happyaes || true
           file build/ci/happyaes | grep -q static
 
-  # Without the code for the AES instructions of the CPU (HAPPYAES_HW_AES=OFF): every runner has those
-  # instructions, so this build is where the portable bitsliced AES runs the whole suite.
-  portable-aes:
+  # Without the code for the AES and SHA instructions of the CPU (HAPPYAES_HW_AES=OFF,
+  # HAPPYAES_HW_SHA=OFF): the runners have those instructions, so this build is where the portable
+  # bitsliced AES and the portable SHA-256 run the whole suite.
+  portable:
     needs: gate
     if: needs.gate.outputs.run == 'true'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: command -v ninja > /dev/null || { sudo apt-get update && sudo apt-get install -y --no-install-recommends ninja-build; }
-      - run: cmake --preset ci -DHAPPYAES_HW_AES=OFF
+      - run: cmake --preset ci -DHAPPYAES_HW_AES=OFF -DHAPPYAES_HW_SHA=OFF
       - run: cmake --build --preset ci
       - run: ctest --preset ci --parallel 4
+
+  # ThreadSanitizer: the threads that compute tweaks ahead, in the unit tests (the cipher with 1 to 7
+  # threads) and in the program that the end-to-end test runs. ThreadSanitizer needs fewer random bits
+  # in the addresses of mappings than Ubuntu 24.04 sets.
+  tsan:
+    needs: gate
+    if: needs.gate.outputs.run == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: command -v ninja > /dev/null || { sudo apt-get update && sudo apt-get install -y --no-install-recommends ninja-build; }
+      - run: sudo sysctl -w vm.mmap_rnd_bits=28
+      - run: cmake --preset ci -B build/tsan -DHAPPYAES_TSAN=ON
+      - run: cmake --build build/tsan
+      - run: ctest --test-dir build/tsan --output-on-failure -V --parallel 4
 
   # AddressSanitizer and UndefinedBehaviorSanitizer on Linux (on macOS: constant-time.yml). The
   # end-to-end test runs without its residue scan (a preloaded scanner does not go with the sanitizer's
@@ -343,13 +359,14 @@ jobs:
   # Every job passed: the record of this code (tools/ci_record.sh), which a later run for the same code
   # and release.yml look for; build-nomacos when the gate left the macOS jobs out.
   record:
-    needs: [gate, cmake, linux-arm64, linux-static, portable-aes, sanitize, macos, windows-msvc, windows-mingw, interop]
+    needs: [gate, cmake, linux-arm64, linux-static, portable, tsan, sanitize, macos, windows-msvc, windows-mingw, interop]
     if: >-
       !cancelled() && needs.gate.outputs.run == 'true' &&
       needs.cmake.result == 'success' && needs.linux-arm64.result == 'success' &&
-      needs.linux-static.result == 'success' && needs.portable-aes.result == 'success' &&
-      needs.sanitize.result == 'success' && needs.windows-msvc.result == 'success' &&
-      needs.windows-mingw.result == 'success' && needs.interop.result == 'success' &&
+      needs.linux-static.result == 'success' && needs.portable.result == 'success' &&
+      needs.tsan.result == 'success' && needs.sanitize.result == 'success' &&
+      needs.windows-msvc.result == 'success' && needs.windows-mingw.result == 'success' &&
+      needs.interop.result == 'success' &&
       (needs.macos.result == 'success' || (needs.gate.outputs.macos == 'false' && needs.macos.result == 'skipped'))
     runs-on: ubuntu-latest
     steps:

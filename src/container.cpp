@@ -6,6 +6,7 @@
 #include <cstring>
 
 #include "happyaes_cipher.h"
+#include "platform.h"
 #include "sha256.h"
 
 namespace {
@@ -34,7 +35,7 @@ void seal(Buf &data, const KeyInput &keys, const KdfParams &kdf)
   {
     HappyAesCipher cipher(km.aeskey, km.tweakkey);
     pad16(data, km.lenmask);
-    cipher.cbc_encrypt(data.data(), data.size(), iv);
+    cipher.cbc_encrypt(data.data(), data.size(), iv, tweak_workers(usable_cpus(), data.size() / BLOCK_LEN));
   }
 
   uint8_t hdr[HDR_LEN];
@@ -64,7 +65,7 @@ void unseal(Buf &d, const KeyInput &keys)
   Hmac256(km.mackey, sizeof km.mackey).mac(d.data(), d.size() - TAG_LEN, tag);
   if (!ct_equal(tag, d.data() + d.size() - TAG_LEN, TAG_LEN)) errorexit(13);
 
-  HappyAesCipher(km.aeskey, km.tweakkey).cbc_decrypt(d.data() + HDR_LEN, body, iv);
+  HappyAesCipher(km.aeskey, km.tweakkey).cbc_decrypt(d.data() + HDR_LEN, body, iv, tweak_workers(usable_cpus(), body / BLOCK_LEN));
   // Slide the plaintext down over the header; wipe the stale tail and the tag, then unpad.
   memmove(d.data(), d.data() + HDR_LEN, body);
   wipe(d.data() + body, d.size() - body);

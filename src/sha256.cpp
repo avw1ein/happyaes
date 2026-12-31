@@ -7,6 +7,13 @@
 #include <cstring>
 
 #include "common.h"
+#include "platform.h"
+#include "sha256_hw.h"
+
+// The hardware code exists for these two architectures, in a build that asks for it.
+#if defined(HAPPYAES_HW_SHA) && (defined(__x86_64__) || defined(_M_X64) || defined(__aarch64__) || defined(_M_ARM64))
+#define SHA_HARDWARE 1
+#endif
 
 namespace {
 
@@ -47,35 +54,83 @@ void Sha256::block(const uint8_t *p)
   wipe(w, sizeof w);  // the first block of an HMAC is the key pad
 }
 
+bool Sha256::hardware_available()
+{
+#ifdef SHA_HARDWARE
+  static const bool has = cpu_has_sha256();
+  return has;
+#else
+  return false;
+#endif
+}
+
+void Sha256::blocks(const uint8_t *p, size_t n)
+{
+#ifdef SHA_HARDWARE
+  if (hardware_) {
+    sha256_hw_blocks(h, p, n);
+    return;
+  }
+#endif
+  for (; n > 0; n--, p += 64) block(p);
+}
+
+// Whole blocks of the message go to the compression function where they lie; only the bytes of a block
+// that is not complete yet are copied into buf.
 void Sha256::update(const uint8_t *p, size_t n)
 {
   total += n;
-  while (n > 0) {
+  if (fill > 0) {
     size_t k = std::min(n, sizeof buf - fill);
     memcpy(buf + fill, p, k);
     fill += k; p += k; n -= k;
-    if (fill == sizeof buf) { block(buf); fill = 0; }
+    if (fill < sizeof buf) return;
+    blocks(buf, 1);
+    fill = 0;
+  }
+  if (n >= sizeof buf) {
+    const size_t whole = n / sizeof buf;
+    blocks(p, whole);
+    p += whole * sizeof buf;
+    n -= whole * sizeof buf;
+  }
+  if (n > 0) {
+    memcpy(buf, p, n);
+    fill = n;
   }
 }
 
+// The padding is written into buf where the message ends: 0x80, zeros, and the length in bits as 8 bytes,
+// most significant first; a second block when the length does not fit after the message. The branch is on
+// the length of the message, which is public.
 void Sha256::final(uint8_t out[32])
 {
-  uint64_t bits = total * 8;
-  uint8_t pad = 0x80;
-  update(&pad, 1);
-  pad = 0;
-  while (fill != 56) update(&pad, 1);
-  uint8_t len[8];
-  for (int i = 0; i < 8; i++) len[i] = (uint8_t)(bits >> (56 - 8 * i));
-  update(len, 8);
+  const uint64_t bits = total * 8;
+  buf[fill++] = 0x80;
+  if (fill > 56) {
+    memset(buf + fill, 0, sizeof buf - fill);
+    blocks(buf, 1);
+    fill = 0;
+  }
+  memset(buf + fill, 0, 56 - fill);
+  for (int i = 0; i < 8; i++) buf[56 + i] = (uint8_t)(bits >> (56 - 8 * i));
+  blocks(buf, 1);
+  fill = 0;
   for (int i = 0; i < 8; i++)
     for (int j = 0; j < 4; j++) out[4 * i + j] = (uint8_t)(h[i] >> (24 - 8 * j));
 }
 
-Hmac256::Hmac256(const uint8_t *key, size_t klen)
+Hmac256::Hmac256(const uint8_t *key, size_t klen) : Hmac256(key, klen, Sha256::hardware_available()) {}
+
+Hmac256::Hmac256(const uint8_t *key, size_t klen, bool hardware) : inner(hardware), outer(hardware)
+{
+  setkey(key, klen, hardware);
+}
+
+void Hmac256::setkey(const uint8_t *key, size_t klen, bool hardware)
 {
   uint8_t k[64] = {0}, pad[64];
-  if (klen > 64) { Sha256 s; s.update(key, klen); s.final(k); }
+  if (klen > 64) { Sha256 s(hardware); s.update(key, klen); s.final(k); }
   else if (klen > 0) memcpy(k, key, klen);
   for (int i = 0; i < 64; i++) pad[i] = k[i] ^ 0x36;
   inner.update(pad, 64);

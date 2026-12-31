@@ -52,4 +52,18 @@ void aes_hw_decrypt(const uint8_t dk[15][16], uint8_t *b)
   vst1q_u8(b + 48, veorq_u8(vaesdq_u8(s3, k13), k14));
 }
 
+void aes_hw_encrypt1(const uint8_t rk[15][16], uint8_t *b)
+{
+  uint8x16_t s = vld1q_u8(b);
+  for (int r = 0; r < 13; r++) s = vaesmcq_u8(vaeseq_u8(s, vld1q_u8(rk[r])));
+  vst1q_u8(b, veorq_u8(vaeseq_u8(s, vld1q_u8(rk[13])), vld1q_u8(rk[14])));
+}
+
+void aes_hw_decrypt1(const uint8_t dk[15][16], uint8_t *b)
+{
+  uint8x16_t s = vld1q_u8(b);
+  for (int r = 0; r < 13; r++) s = vaesimcq_u8(vaesdq_u8(s, vld1q_u8(dk[r])));
+  vst1q_u8(b, veorq_u8(vaesdq_u8(s, vld1q_u8(dk[13])), vld1q_u8(dk[14])));
+}
+
 #endif

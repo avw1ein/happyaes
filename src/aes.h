@@ -19,7 +19,9 @@ public:
   // true is only for a CPU of which hardware_available() says that it has the instructions. For tests.
   void setkey(const uint8_t key[32], bool hardware);
   void layer(uint8_t *b64, bool encrypt) const;
-  // One word; the other three lanes run on zeros. The cipher of HappyAES uses this.
+  // One word: with the AES instructions of the CPU one word alone, with the portable code the other
+  // three lanes on zeros. The chain of CBC encryption uses this; decryption, whose blocks do not wait for
+  // each other, uses layer.
   void block(uint8_t *block, bool encrypt) const;
 
   // True if this build has the hardware code and the CPU has the instructions for it.

@@ -13,6 +13,14 @@ if(HAPPYAES_SANITIZE)
   endif()
 endif()
 
+if(HAPPYAES_TSAN)
+  if(HAPPYAES_SANITIZE OR NOT CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang" OR NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    message(FATAL_ERROR "HAPPYAES_TSAN is for GCC or Clang on Linux, and not together with HAPPYAES_SANITIZE")
+  endif()
+  add_compile_options(-fsanitize=thread -fno-omit-frame-pointer)
+  add_link_options(-fsanitize=thread)
+endif()
+
 if(NOT HAPPYAES_HARDEN)
   return()
 endif()
@@ -71,7 +79,7 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang" AND CMAKE_SYSTEM_NAME STREQUAL "Lin
 
   # Checks of the C library on buffer sizes. Needs optimisation, clashes with the sanitizers, and
   # the distribution may define it already, hence -U first.
-  if(NOT HAPPYAES_SANITIZE)
+  if(NOT HAPPYAES_SANITIZE AND NOT HAPPYAES_TSAN)
     add_compile_options("$<$<NOT:$<CONFIG:Debug>>:-U_FORTIFY_SOURCE>" "$<$<NOT:$<CONFIG:Debug>>:-D_FORTIFY_SOURCE=3>")
   endif()
 

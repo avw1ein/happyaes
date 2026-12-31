@@ -63,4 +63,18 @@ void aes_hw_decrypt(const uint8_t dk[15][16], uint8_t *b)
   store(b + 48, _mm_aesdeclast_si128(s3, k));
 }
 
+void aes_hw_encrypt1(const uint8_t rk[15][16], uint8_t *b)
+{
+  __m128i s = _mm_xor_si128(load(b), load(rk[0]));
+  for (int r = 1; r < 14; r++) s = _mm_aesenc_si128(s, load(rk[r]));
+  store(b, _mm_aesenclast_si128(s, load(rk[14])));
+}
+
+void aes_hw_decrypt1(const uint8_t dk[15][16], uint8_t *b)
+{
+  __m128i s = _mm_xor_si128(load(b), load(dk[0]));
+  for (int r = 1; r < 14; r++) s = _mm_aesdec_si128(s, load(dk[r]));
+  store(b, _mm_aesdeclast_si128(s, load(dk[14])));
+}
+
 #endif

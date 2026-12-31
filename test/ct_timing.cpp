@@ -8,10 +8,10 @@
 //
 // Classes: differences of a MAC at its first byte and at its last (the compare and a whole unseal),
 // digits against non-digits (the hex decoder), fixed against random data (AES-256, the cipher with its
-// tweaks, HMAC), a zero key against a random one (the key schedule and the key derivation), a line of
-// ASCII against one of other scripts and against one that grows the most when it is normalised (the
-// canonical form of a phrase). The program exits 1 if some test has |t| above 10 in every one of 3
-// rounds: noise on a shared machine passes in some round, a leak does not.
+// tweaks, HMAC with each implementation of SHA-256), a zero key against a random one (the key schedule,
+// HMAC and the key derivation), a line of ASCII against one of other scripts and against one that grows
+// the most when it is normalised (the canonical form of a phrase). The program exits 1 if some test has
+// |t| above 10 in every one of 3 rounds: noise on a shared machine passes in some round, a leak does not.
 //
 // Not a proof, and not a replacement for test/ct_valgrind.cpp, which sees every branch but not what
 // the CPU does with them. Not constant-time on purpose and not
@@ -221,20 +221,24 @@ int main(int argc, char **argv)
     }, 2000 * scale);
   }
 
-  // HMAC-SHA-256: zero or random message, zero or random key.
-  {
+  // HMAC-SHA-256: zero or random message, zero or random key; with the portable code, and with the SHA
+  // instructions of the CPU where the build and the CPU have them.
+  for (int hardware = 0; hardware < (Sha256::hardware_available() ? 2 : 1); hardware++) {
+    const bool hw = hardware == 1;
+    const std::string name = hw ? "Hmac256 (CPU instructions)" : "Hmac256 (portable)";
+    const int repeat = hw ? 100 : 20;
     uint8_t zkey[32] = {}, rkey[32], key[32], out[32];
     random_bytes(rkey, 32);
     std::vector<uint8_t> zmsg(512, 0), rmsg(512), msg(512);
     random_bytes(rmsg.data(), 512);
     memcpy(key, rkey, 32);
-    check("Hmac256, zero or random message", [&](int cls) { msg = cls ? rmsg : zmsg; }, [&] {
-      for (int i = 0; i < 20; i++) Hmac256(key, 32).mac(msg.data(), 512, out);
+    check((name + ", zero or random message").c_str(), [&](int cls) { msg = cls ? rmsg : zmsg; }, [&] {
+      for (int i = 0; i < repeat; i++) Hmac256(key, 32, hw).mac(msg.data(), 512, out);
       sink = out[0];
     }, 2000 * scale);
     msg = rmsg;
-    check("Hmac256, zero key or random key", [&](int cls) { memcpy(key, cls ? rkey : zkey, 32); }, [&] {
-      for (int i = 0; i < 20; i++) Hmac256(key, 32).mac(msg.data(), 512, out);
+    check((name + ", zero key or random key").c_str(), [&](int cls) { memcpy(key, cls ? rkey : zkey, 32); }, [&] {
+      for (int i = 0; i < repeat; i++) Hmac256(key, 32, hw).mac(msg.data(), 512, out);
       sink = out[0];
     }, 2000 * scale);
   }

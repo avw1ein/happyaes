@@ -11,12 +11,16 @@
 
 #include <alloca.h>
 #include <cerrno>
+#include <climits>
 #include <csetjmp>
 #include <csignal>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <fcntl.h>
+#include <new>
+#include <pthread.h>
+#include <sched.h>
 #include <sys/mman.h>
 #include <sys/random.h>
 #include <sys/resource.h>
@@ -43,8 +47,9 @@
 namespace {
 
 // arm64: the data-independent timing mode (DIT, ARMv8.4) makes the CPU run the data-processing
-// instructions in a time that does not depend on their operands. The program is single-threaded and
-// the bit is never cleared. Without the feature the instruction is undefined, so ask first.
+// instructions in a time that does not depend on their operands. The bit belongs to the thread: harden_process
+// sets it for the main thread and start_thread for every other, and it is never cleared. Without the feature
+// the instruction is undefined, so ask first.
 void enable_dit()
 {
 #if defined(__aarch64__)
@@ -77,6 +82,30 @@ bool cpu_has_aes()
 #else
   const unsigned long HWCAP_AES_BIT = 1ul << 3;
   return (getauxval(AT_HWCAP) & HWCAP_AES_BIT) != 0;
+#endif
+}
+
+// x86-64: CPUID leaf 7, EBX bit 29 (SHA), and leaf 1, ECX bits 9 (SSSE3) and 19 (SSE4.1), which the code
+// uses besides. arm64: the kernel's word; on macOS the system's, and where macOS 11 does not have the
+// name, every arm64 CPU that macOS runs on has the instructions.
+bool cpu_has_sha256()
+{
+#if defined(__x86_64__)
+  unsigned a = 0, b = 0, c = 0, d = 0;
+  if (!__get_cpuid(1, &a, &b, &c, &d) || (c & (1u << 9)) == 0 || (c & (1u << 19)) == 0) return false;
+  if (__get_cpuid_max(0, nullptr) < 7) return false;
+  __cpuid_count(7, 0, a, b, c, d);
+  return (b & (1u << 29)) != 0;
+#elif defined(__APPLE__)
+  int has = 0;
+  size_t len = sizeof has;
+  if (sysctlbyname("hw.optional.arm.FEAT_SHA256", &has, &len, nullptr, 0) != 0) return true;
+  return has != 0;
+#elif defined(__aarch64__)
+  const unsigned long HWCAP_SHA2_BIT = 1ul << 6;
+  return (getauxval(AT_HWCAP) & HWCAP_SHA2_BIT) != 0;
+#else
+  return false;
 #endif
 }
 
@@ -686,6 +715,117 @@ void scrub_stack()
   size_t page = page_size();
   size_t w = stack_window(page);
   if (w >= 4 * page) wipe_below(w);
+}
+
+// The CPUs of the affinity of the process (Linux), or those that are active (macOS).
+unsigned usable_cpus()
+{
+#ifdef __APPLE__
+  int n = 0;
+  size_t len = sizeof n;
+  if (sysctlbyname("hw.activecpu", &n, &len, nullptr, 0) == 0 && n > 0) return (unsigned)n;
+#else
+  cpu_set_t set;
+  if (sched_getaffinity(0, sizeof set, &set) == 0 && CPU_COUNT(&set) > 0) return (unsigned)CPU_COUNT(&set);
+  const long n = sysconf(_SC_NPROCESSORS_ONLN);
+  if (n > 0) return (unsigned)n;
+#endif
+  return 1;
+}
+
+namespace {
+
+// The stack of a thread: room for the frames of the code that it runs, with what a sanitizer adds, and
+// for the thread's own data, which glibc puts at the top of a stack that it is given.
+const size_t THREAD_STACK = 256 * 1024;
+
+struct PosixThread {
+  pthread_t id;
+  uint8_t *map = nullptr;  // a guard page, then the stack
+  size_t len = 0;          // of the whole mapping
+  void (*fn)(void *) = nullptr;
+  void *arg = nullptr;
+};
+
+// The frames of the wipe itself, below the window that it wipes.
+const size_t WIPE_MARGIN = 16 * 1024;
+
+// The thread wipes its stack from its first frame down to the margin before it ends, as scrub_stack does
+// for the main thread: what it computed may be left in spilled registers and temporaries.
+void *thread_main(void *p)
+{
+  PosixThread *t = (PosixThread *)p;
+  enable_dit();
+  t->fn(t->arg);
+  const uintptr_t low = (uintptr_t)t->map + page_size(), here = (uintptr_t)__builtin_frame_address(0);
+  if (here > low + WIPE_MARGIN) wipe_below((size_t)(here - low - WIPE_MARGIN));
+  return nullptr;
+}
+
+}  // namespace
+
+// The stack is a mapping of this layer and not one of the C library, which keeps the stacks of ended
+// threads for the next ones (glibc).
+bool start_thread(Thread &t, void (*fn)(void *), void *arg)
+{
+  t.impl = nullptr;
+  PosixThread *pt = new (std::nothrow) PosixThread;
+  if (!pt) return false;
+  const size_t page = page_size();
+  size_t stack = THREAD_STACK;
+  if ((long)stack < (long)PTHREAD_STACK_MIN) stack = (size_t)PTHREAD_STACK_MIN;
+  stack = round_up(stack, page);
+  pt->len = page + stack;
+  void *m = mmap(nullptr, pt->len, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+  if (m == MAP_FAILED) {
+    delete pt;
+    return false;
+  }
+  pt->map = (uint8_t *)m;
+  mprotect(pt->map, page, PROT_NONE);  // the guard page: a stack that overflows faults
+#ifdef MADV_DONTDUMP
+  madvise(pt->map + page, stack, MADV_DONTDUMP);
+#endif
+  mlock(pt->map + page, stack);  // best effort, as locked_alloc
+  pt->fn = fn;
+  pt->arg = arg;
+  pthread_attr_t attr;
+  bool started = false;
+  if (pthread_attr_init(&attr) == 0) {
+    started = pthread_attr_setstack(&attr, pt->map + page, stack) == 0 && pthread_create(&pt->id, &attr, thread_main, pt) == 0;
+    pthread_attr_destroy(&attr);
+  }
+  if (!started) {
+    munmap(pt->map, pt->len);
+    delete pt;
+    return false;
+  }
+  t.impl = pt;
+  return true;
+}
+
+void join_thread(Thread &t)
+{
+  PosixThread *pt = (PosixThread *)t.impl;
+  if (!pt) return;
+  pthread_join(pt->id, nullptr);
+  munmap(pt->map, pt->len);
+  delete pt;
+  t.impl = nullptr;
+}
+
+void pause_cpu()
+{
+#if defined(__x86_64__)
+  __builtin_ia32_pause();
+#elif defined(__aarch64__)
+  __asm__ __volatile__("yield");
+#endif
+}
+
+void yield_thread()
+{
+  sched_yield();
 }
 
 void write_message(MessageStream stream, const std::string &text)

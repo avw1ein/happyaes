@@ -33,6 +33,7 @@
 #include <malloc.h>
 
 #include <cstring>
+#include <new>
 
 namespace {
 
@@ -88,16 +89,15 @@ bool lock_pages(void *p, size_t n)
 
 // Keeps a block out of the crash dump of Windows Error Reporting (Windows 10 1703 and later; the
 // function is looked up, so that an older system just goes without). At most 512 blocks can be
-// registered, and a failure is of no concern.
-void dump_exclusion(const void *p, size_t n, bool on)
-{
+// registered, and a failure is of no concern. The functions are looked up once, by the first thread that
+// gets here (a static that C++ initialises once).
+struct WerFunctions {
   typedef HRESULT(WINAPI * Register)(const void *, DWORD);
   typedef HRESULT(WINAPI * Unregister)(const void *);
-  static Register reg;
-  static Unregister unreg;
-  static bool looked_up;
-  if (!looked_up) {
-    looked_up = true;
+  Register reg = nullptr;
+  Unregister unreg = nullptr;
+  WerFunctions()
+  {
     if (HMODULE k = GetModuleHandleW(L"kernel32.dll")) {
       // memcpy: neither compiler likes a cast between a function pointer and another type.
       FARPROC a = GetProcAddress(k, "WerRegisterExcludedMemoryBlock"), b = GetProcAddress(k, "WerUnregisterExcludedMemoryBlock");
@@ -105,8 +105,13 @@ void dump_exclusion(const void *p, size_t n, bool on)
       memcpy(&unreg, &b, sizeof unreg);
     }
   }
-  if (on && reg && n <= 0xffffffffu) reg(p, (DWORD)n);
-  if (!on && unreg) unreg(p);
+};
+
+void dump_exclusion(const void *p, size_t n, bool on)
+{
+  static const WerFunctions wer;
+  if (on && wer.reg && n <= 0xffffffffu) wer.reg(p, (DWORD)n);
+  if (!on && wer.unreg) wer.unreg(p);
 }
 
 void *map_pages(size_t n)
@@ -381,38 +386,48 @@ void set_policy(int policy, DWORD flags)
   if (set) set(policy, &flags, sizeof flags);
 }
 
-// Another process of the same user can read this one's memory (a debugger, a dump tool) because the
-// default access control list of a process allows its owner everything. Replace it by one that gives
-// the owner only what ending the process and asking about it needs. An administrator or a process with
-// SeDebugPrivilege still gets in: this keeps out the programs of the same user, nothing more.
-void restrict_process_access()
+// The SID of the user of this process, in a TOKEN_USER, and the well-known SID OWNER RIGHTS.
+bool access_sids(BYTE (&user)[256], BYTE (&owner_rights)[128])
 {
   HANDLE token = nullptr;
-  if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token)) return;
-  alignas(8) BYTE user[256];  // a TOKEN_USER and its SID (at most 68 bytes)
-  DWORD got = 0;
-  if (GetTokenInformation(token, TokenUser, user, sizeof user, &got)) {
-    alignas(8) BYTE acl_space[256];
-    alignas(8) BYTE owner_rights_sid[128];
-    DWORD owner_rights_size = sizeof owner_rights_sid;
-    if (!CreateWellKnownSid(WinCreatorOwnerRightsSid, nullptr, owner_rights_sid, &owner_rights_size)) {
-      CloseHandle(token);
-      return;
-    }
-    PACL acl = (PACL)acl_space;
-    if (InitializeAcl(acl, sizeof acl_space, ACL_REVISION) &&
-        AddAccessAllowedAce(acl, ACL_REVISION, PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE | SYNCHRONIZE, ((TOKEN_USER *)user)->User.Sid) &&
-        AddAccessAllowedAce(acl, ACL_REVISION, READ_CONTROL, (PSID)owner_rights_sid))
-      SetSecurityInfo(GetCurrentProcess(), SE_KERNEL_OBJECT, DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION, nullptr, nullptr,
-                      acl, nullptr);
-
-    if (InitializeAcl(acl, sizeof acl_space, ACL_REVISION) &&
-        AddAccessAllowedAce(acl, ACL_REVISION, THREAD_QUERY_INFORMATION | THREAD_TERMINATE | SYNCHRONIZE, ((TOKEN_USER *)user)->User.Sid) &&
-        AddAccessAllowedAce(acl, ACL_REVISION, READ_CONTROL, (PSID)owner_rights_sid))
-      SetSecurityInfo(GetCurrentThread(), SE_KERNEL_OBJECT, DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION, nullptr, nullptr,
-                      acl, nullptr);
-  }
+  if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token)) return false;
+  DWORD got = 0, owner_rights_size = sizeof owner_rights;
+  const bool ok = GetTokenInformation(token, TokenUser, user, sizeof user, &got) &&
+                  CreateWellKnownSid(WinCreatorOwnerRightsSid, nullptr, owner_rights, &owner_rights_size);
   CloseHandle(token);
+  return ok;
+}
+
+// The access control list of a thread of this process: its owner may ask about it, wait for it and end
+// it, and nothing else (no THREAD_GET_CONTEXT, which reads its registers).
+void restrict_thread_access(HANDLE thread, BYTE (&user)[256], BYTE (&owner_rights)[128])
+{
+  alignas(8) BYTE acl_space[256];
+  PACL acl = (PACL)acl_space;
+  if (InitializeAcl(acl, sizeof acl_space, ACL_REVISION) &&
+      AddAccessAllowedAce(acl, ACL_REVISION, THREAD_QUERY_INFORMATION | THREAD_TERMINATE | SYNCHRONIZE, ((TOKEN_USER *)user)->User.Sid) &&
+      AddAccessAllowedAce(acl, ACL_REVISION, READ_CONTROL, (PSID)owner_rights))
+    SetSecurityInfo(thread, SE_KERNEL_OBJECT, DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION, nullptr, nullptr, acl, nullptr);
+}
+
+// Another process of the same user can read this one's memory (a debugger, a dump tool) because the
+// default access control list of a process allows its owner everything. Replace it by one that gives
+// the owner only what ending the process and asking about it needs, and do the same for the thread. An
+// administrator or a process with SeDebugPrivilege still gets in: this keeps out the programs of the same
+// user, nothing more.
+void restrict_process_access()
+{
+  alignas(8) BYTE user[256];  // a TOKEN_USER and its SID (at most 68 bytes)
+  alignas(8) BYTE owner_rights[128];
+  if (!access_sids(user, owner_rights)) return;
+  alignas(8) BYTE acl_space[256];
+  PACL acl = (PACL)acl_space;
+  if (InitializeAcl(acl, sizeof acl_space, ACL_REVISION) &&
+      AddAccessAllowedAce(acl, ACL_REVISION, PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE | SYNCHRONIZE, ((TOKEN_USER *)user)->User.Sid) &&
+      AddAccessAllowedAce(acl, ACL_REVISION, READ_CONTROL, (PSID)owner_rights))
+    SetSecurityInfo(GetCurrentProcess(), SE_KERNEL_OBJECT, DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION, nullptr, nullptr,
+                    acl, nullptr);
+  restrict_thread_access(GetCurrentThread(), user, owner_rights);
 }
 
 #if defined(_M_ARM64) && defined(_MSC_VER)
@@ -420,8 +435,9 @@ void restrict_process_access()
 // feature bit for it (IsProcessorFeaturePresent) and does not let a program read the ID register, and the
 // virtual machine of the runner reports the feature as absent in the registry copy of that register
 // while the CPU has it, so the only way to ask is to try. A CPU without DIT raises an illegal-instruction
-// exception, which is caught and ignored. The mode is a bit of the state of the thread and the program has
-// one thread; it survives a context switch (measured on a windows-11-arm runner).
+// exception, which is caught and ignored. The mode is a bit of the state of the thread: harden_process
+// sets it for the main thread and start_thread for every other. It survives a context switch (measured on
+// a windows-11-arm runner).
 void enable_dit()
 {
   __try {
@@ -434,6 +450,31 @@ void enable_dit() {}
 #endif
 
 }  // namespace
+
+// x86-64: CPUID leaf 7, EBX bit 29 (SHA), and leaf 1, ECX bits 9 (SSSE3) and 19 (SSE4.1). arm64: the
+// feature bit that Windows keeps, which stands for the AES, SHA-1 and SHA-256 instructions together.
+bool cpu_has_sha256()
+{
+#if defined(_M_X64) && defined(_MSC_VER)
+  int r[4] = {};
+  __cpuid(r, 0);
+  if (r[0] < 7) return false;
+  __cpuid(r, 1);
+  if ((r[2] & (1 << 9)) == 0 || (r[2] & (1 << 19)) == 0) return false;
+  __cpuidex(r, 7, 0);
+  return (r[1] & (1 << 29)) != 0;
+#elif defined(__x86_64__)
+  unsigned a = 0, b = 0, c = 0, d = 0;
+  if (!__get_cpuid(1, &a, &b, &c, &d) || (c & (1u << 9)) == 0 || (c & (1u << 19)) == 0) return false;
+  if (__get_cpuid_max(0, nullptr) < 7) return false;
+  __cpuid_count(7, 0, a, b, c, d);
+  return (b & (1u << 29)) != 0;
+#elif defined(_M_ARM64) || defined(__aarch64__)
+  return IsProcessorFeaturePresent(30) != 0;  // PF_ARM_V8_CRYPTO_INSTRUCTIONS_AVAILABLE
+#else
+  return false;
+#endif
+}
 
 // x86-64: CPUID leaf 1, ECX bit 25. arm64: the feature bit that Windows keeps.
 bool cpu_has_aes()
@@ -461,8 +502,8 @@ void harden_process()
   // No code generated at run time, no extension points (AppInit DLLs, global hooks, legacy IMEs), no
   // images from network shares, no child process. The program needs none of them, and each is a way
   // to get code into it. The strict handle check (an exception for an invalid handle) is left out on
-  // purpose: a single-threaded program that closes every handle once gains little, and a crash is
-  // worse than a failed call.
+  // purpose: a program that closes every handle once, and none of whose threads touches the handles
+  // of another, gains little, and a crash is worse than a failed call.
   set_policy(POLICY_DYNAMIC_CODE, 1);
   set_policy(POLICY_EXTENSION_POINT, 1);
   set_policy(POLICY_IMAGE_LOAD, 1 | 4);
@@ -559,6 +600,96 @@ void scrub_stack()
 {
   size_t window = stack_window();
   if (window >= 4 * 4096) wipe_below(window);
+}
+
+// The CPUs of the affinity of the process, in its processor group.
+unsigned usable_cpus()
+{
+  DWORD_PTR process = 0, system = 0;
+  if (GetProcessAffinityMask(GetCurrentProcess(), &process, &system) && process != 0) {
+    unsigned n = 0;
+    for (DWORD_PTR m = process; m != 0; m &= m - 1) n++;
+    return n;
+  }
+  SYSTEM_INFO si;
+  GetSystemInfo(&si);
+  return si.dwNumberOfProcessors > 0 ? (unsigned)si.dwNumberOfProcessors : 1;
+}
+
+namespace {
+
+struct WinThread {
+  HANDLE handle = nullptr;
+  void (*fn)(void *) = nullptr;
+  void *arg = nullptr;
+};
+
+// The thread locks the window of stack below it in RAM, as the main thread does (lock_stack), and wipes
+// it before it ends: the system frees the stack of a thread that has ended, but does not wipe it first.
+DWORD WINAPI thread_main(LPVOID p)
+{
+  WinThread *t = (WinThread *)p;
+  enable_dit();
+  lock_stack();
+  t->fn(t->arg);
+  scrub_stack();
+  return 0;
+}
+
+}  // namespace
+
+// The thread starts suspended and runs only once its access control list is that of the main thread.
+bool start_thread(Thread &t, void (*fn)(void *), void *arg)
+{
+  t.impl = nullptr;
+  WinThread *w = new (std::nothrow) WinThread;
+  if (!w) return false;
+  w->fn = fn;
+  w->arg = arg;
+  w->handle = CreateThread(nullptr, 1024 * 1024, thread_main, w, CREATE_SUSPENDED | STACK_SIZE_PARAM_IS_A_RESERVATION, nullptr);
+  if (!w->handle) {
+    delete w;
+    return false;
+  }
+  alignas(8) BYTE user[256];
+  alignas(8) BYTE owner_rights[128];
+  if (access_sids(user, owner_rights)) restrict_thread_access(w->handle, user, owner_rights);
+  if (ResumeThread(w->handle) == (DWORD)-1) {
+    TerminateThread(w->handle, 0);  // it has not run: nothing of it to wipe
+    CloseHandle(w->handle);
+    delete w;
+    return false;
+  }
+  t.impl = w;
+  return true;
+}
+
+void join_thread(Thread &t)
+{
+  WinThread *w = (WinThread *)t.impl;
+  if (!w) return;
+  WaitForSingleObject(w->handle, INFINITE);
+  CloseHandle(w->handle);
+  delete w;
+  t.impl = nullptr;
+}
+
+void pause_cpu()
+{
+#if defined(_MSC_VER) && defined(_M_X64)
+  _mm_pause();
+#elif defined(_MSC_VER) && defined(_M_ARM64)
+  __yield();
+#elif defined(__x86_64__)
+  __builtin_ia32_pause();
+#elif defined(__aarch64__)
+  __asm__ __volatile__("yield");
+#endif
+}
+
+void yield_thread()
+{
+  SwitchToThread();
 }
 
 void write_message(MessageStream stream, const std::string &text)

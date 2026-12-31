@@ -268,6 +268,13 @@ void Aes256::layer(uint8_t *b, bool encrypt) const
 
 void Aes256::block(uint8_t *block, bool encrypt) const
 {
+#ifdef AES_HARDWARE
+  if (hardware_) {
+    if (encrypt) aes_hw_encrypt1(rk_, block);
+    else aes_hw_decrypt1(dk_, block);
+    return;
+  }
+#endif
   uint8_t b[64] = {};
   memcpy(b, block, 16);
   layer(b, encrypt);
