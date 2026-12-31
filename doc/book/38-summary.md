@@ -77,7 +77,7 @@ The standard limits a file to $2^{39}-256$ bits, $2^{32}-2$ blocks, just under 6
 | Work at which the terms of the primitives in the bound reach 1, for $2^{32}$ files, if the key search is the best attack on each primitive | about $2^{256}$: AES is replaced once, under its one key | about $2^{222}$: a replacement for every file (@sec:an-3-1). That is what the method of the proof gives, and no attack at that level is known. The factor of the number of files counts a search for one of many keys at once, and in this format a guess of a key is tested on one file at a time, so the count of @sec:an-4 has $2^{256}$. @Sec:an-3-2 proves $2^{256}$ with no factor of the number of files, in a model that takes HMAC-SHA-256 for a keyed random function and AES-256 for an ideal cipher, against an attacker without a quantum computer. With AES-256 alone as an ideal cipher it proves a bound without that factor from HMAC-SHA-256 as a PRF for many keys at once, an assumption beyond the two of the row above, which [Backendal, Bellare, Günther and Scarlata](#ref-backendal-2023) reduce, with no factor of the number of keys, to assumptions on the compression function of SHA-256 for many keys at once; no bound on those is known here. If the key search is the best attack on HMAC-SHA-256 under many keys as well, the bound from HMAC-SHA-256 as a PRF reaches 1 at about $2^{254.4}$. @Sec:an-3-3 proves the $2^{256}$ for $2^{32}$ files of any number of key files |
 | Review | a recommendation of NIST, with requirements for implementations that are validated (SP 800-38D, section 9), and proofs in the literature ([McGrew and Viega](#ref-mcgrew-viega-2004); [Iwata, Ohashi and Minematsu](#ref-iwata-2012)), known here by their bibliographic records | nobody else has checked the argument (@sec:an-13) |
 
-The tables hold figures of attacks only. This format encrypts 49 MB/s on one core (@sec:an-14); no speed of AES-256-GCM is measured here.
+The tables hold figures of attacks only. This format encrypts 140 MB/s on one core and 266 MB/s with the threads that compute the tweaks ahead (@sec:an-14); no speed of AES-256-GCM is measured here.
 
 **AES-256-GCM with a key for every file.** A format can derive the AES key of a file from $K$ and a random salt, as this format derives its keys, and run GCM under that key. That is not the mode of SP 800-38D alone, and what follows is derived here from the rows above. Four of them change:
 
@@ -153,14 +153,14 @@ compressions of SHA-256: 10 for the keys, 2 for the key pads of the tweak key, 2
 | The Unicode tables of the canonical form, pinned by a SHA-256 over them | `primitives`, `unicode_check` |
 | Files made by the x86-64 build and by the arm64 build open in both | `test_e2e --interop-make` and `--interop-check` |
 
-**Measured.** The times come from the build of the `ci` preset on one core of an Intel Core Ultra 7 265 (x86-64, AES-NI) under Linux, program 1.0.0, the median of three runs, with a key file unless said otherwise. The peak memory of a run with a phrase is 2.0 GiB.
+**Measured.** The times come from the build of the `ci` preset on an Intel Core Ultra 7 265 (x86-64, AES-NI and the SHA extensions, 20 cores) under Linux, the median of three runs, with a key file unless said otherwise. On one core the program is bound to one core (`taskset -c 3`) and starts no threads; with the threads it computes the tweaks ahead on four of them. The times of the cipher come from the code of commit d328e03, those of a phrase from program 1.0.0, whose Argon2 is the same and runs on one thread. The peak memory of a run with a phrase is 2.0 GiB.
 
-| What | Time |
-|---|---|
-| 1 MiB, each way | 0.03 s |
-| 16 MiB, each way, with the AES instructions of the CPU | 0.34 s, 49 MB/s |
-| 16 MiB, with the portable AES code (`-DHAPPYAES_HW_AES=OFF`) | 0.80 s to encrypt, 0.90 s to decrypt |
-| Added by a phrase through Argon2i, the default | 7.6 s |
-| Added by a phrase through Argon2id | 1.8 s |
+| What | One core | With the threads |
+|---|---|---|
+| 1 MiB, to encrypt and to decrypt | 0.009 s and 0.008 s | 0.005 s and 0.004 s |
+| 16 MiB, to encrypt and to decrypt, with the AES and SHA instructions of the CPU | 0.12 s and 0.095 s, 140 and 177 MB/s | 0.063 s and 0.041 s, 266 and 409 MB/s |
+| 16 MiB, to encrypt and to decrypt, with the portable code (`-DHAPPYAES_HW_AES=OFF -DHAPPYAES_HW_SHA=OFF`) | 0.73 s and 0.39 s | 0.56 s and 0.22 s |
+| Added by a phrase through Argon2i, the default | 7.6 s | 7.6 s |
+| Added by a phrase through Argon2id | 1.8 s | 1.8 s |
 
 The timing test (`ct_timing`, @sec:an-9) on GitHub's runners comes from the workflow `constant-time.yml` for program 1.2.0 (commit 50c3734), at scale 10: the largest $|t|$ of a class other than the control is 3.31 (`macos-26`, four blocks in CBC), and at most 2.52 on `macos-15-intel`, `ubuntu-24.04`, `ubuntu-24.04-arm`, `windows-2025-vs2026` and `windows-11-arm`, against the limit of 10; the early-exit compare of the control gives $|t|$ from 367 to 76575. @Sec:te-7 has the figure of each runner.

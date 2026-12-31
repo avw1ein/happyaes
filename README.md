@@ -49,7 +49,7 @@ Features:
 - Linux, macOS and Windows on x86-64 and arm64, one file format: files made on one open on every other.
 - Self-contained: AES-256, SHA-256, HMAC, BLAKE2b, Argon2i, Argon2id and CRC-32 are implemented from their standards, with no external cryptographic library.
 - Easy to use.
-- Expensive to guess: every guess at a phrase costs 2 GiB of memory and about 7.6 seconds, or about 1.8 seconds for a file made with Argon2id. Encryption runs at about 49 MB/s (section 2.5).
+- Expensive to guess: every guess at a phrase costs 2 GiB of memory and about 7.6 seconds, or about 1.8 seconds for a file made with Argon2id. Encryption runs at about 140 MB/s on one core and about 266 MB/s on five cores or more (section 2.5).
 
 ---
 
@@ -112,9 +112,9 @@ ctest --test-dir build -C Release --output-on-failure
 
 The program is `build\Release\happyaes.exe`, with the C++ runtime linked in. MinGW-w64 GCC builds it too (MSYS2 UCRT64: `cmake -S . -B build -G Ninja`). On Linux, the preset `mingw-x86_64` compiles and links the Windows program with MinGW-w64 (`g++-mingw-w64-x86-64`) without running it.
 
-*AES instructions*
+*AES and SHA instructions, threads*
 
-The build holds two implementations of AES-256: bitsliced code for every CPU, and code for the AES instructions of the CPU (AES-NI on x86-64, the ARMv8 Cryptography Extensions on arm64). The program decides when it runs: it uses the instructions when the CPU has them and the bitsliced code otherwise. The files are the same either way. Add `-DHAPPYAES_HW_AES=OFF` to the configure command to build the bitsliced code only.
+The build holds two implementations of AES-256: bitsliced code for every CPU, and code for the AES instructions of the CPU (AES-NI on x86-64, the ARMv8 Cryptography Extensions on arm64). The program decides when it runs: it uses the instructions when the CPU has them and the bitsliced code otherwise. The same holds for SHA-256, which makes the keys, the tweaks and the tag: portable code for every CPU, and code for the SHA instructions of the CPU (the SHA extensions on x86-64, the ARMv8 Cryptography Extensions on arm64). For a file of 256 KiB or more the program computes the tweaks on up to four more threads, one fewer than the CPUs it may use, ahead of the encryption; on one CPU it runs alone. The files are the same either way. Add `-DHAPPYAES_HW_AES=OFF` or `-DHAPPYAES_HW_SHA=OFF` to the configure command to build the portable code only.
 
 **Verifying a build.** `cmake --build --preset ci --target sbom` writes `build/ci/happyaes.cdx.json`, a CycloneDX SBOM of the program with its SHA-256; [SECURITY.md](SECURITY.md) says more, and how to verify a download.
 
@@ -249,16 +249,22 @@ Two equal inputs to AES within one file need about 2^64 blocks (256 EiB) for an 
 
 | | Cost | Who pays |
 |---|---|---|
-| Encrypting and decrypting | about 49 MB/s with the AES instructions of the CPU | you. An attacker never runs the cipher, because a guess is checked on the tag |
+| Encrypting and decrypting | about 140 MB/s on one core and 266 MB/s on five cores or more, with the AES and SHA instructions of the CPU | you. An attacker never runs the cipher, because a guess is checked on the tag |
 | One guess at a key file | the tag check of the smallest file: 9 SHA-256 compressions (4 for the MAC key, 5 for the tag) | the attacker, a little |
 | One guess at a phrase | Argon2 with 2 GiB of memory, for every guess: about 7.6 seconds with Argon2i, which is the default, and about 1.8 seconds with Argon2id | the attacker, a lot. It is what protects a phrase, which holds far fewer bits than a key file (section 7) |
 
-Measured on an Intel Core Ultra 7 265 under Linux, on one core, with program 1.0.0 as the `ci` preset builds it:
+Measured on an Intel Core Ultra 7 265 under Linux (20 cores) as the `ci` preset builds it, the median of three runs, with a key file. On one core the program is bound to one core and starts no threads; on all cores it computes the tweaks ahead on four threads:
+
+| With a key file | One core | All cores |
+|---|---|---|
+| 1 MiB, to encrypt and to decrypt | 0.009 s and 0.008 s | 0.005 s and 0.004 s |
+| 16 MiB, to encrypt and to decrypt | 0.12 s and 0.095 s, about 140 and 177 MB/s | 0.063 s and 0.041 s, about 266 and 409 MB/s |
+| 16 MiB with the bitsliced AES code and the portable SHA-256 (`-DHAPPYAES_HW_AES=OFF -DHAPPYAES_HW_SHA=OFF`) | 0.73 s and 0.39 s | 0.56 s and 0.22 s |
+
+A phrase, measured with program 1.0.0 on the same machine (its Argon2 is the same and runs on one thread), and the size of the smallest file:
 
 | | Format 1.0.0 |
 |---|---|
-| 1 MiB with a key file, each way | 0.03 s |
-| 16 MiB with a key file, each way | 0.34 s, about 49 MB/s (0.80 s to encrypt and 0.90 s to decrypt with the bitsliced AES code, `-DHAPPYAES_HW_AES=OFF`) |
 | A phrase, default (Argon2i, 2 GiB, 6 passes, 4 lanes) | adds about 7.6 s |
 | A phrase with `argon2id` (2 GiB, 1 pass, 4 lanes) | adds about 1.8 s |
 | Peak memory with a phrase | 2.0 GiB |
@@ -485,7 +491,7 @@ Against a quantum computer the effective strength of a phrase halves (Grover's a
 
 ## 8. Intramural security
 
-This kind of security is not trivial because, for example, original files won't be destroyed. If you work on a computer connected to a LAN or WAN, it's also possible for someone else to peek at your computer. HappyAES keeps your data in a single buffer that is encrypted or decrypted in place and wiped after writing, and erases keys and the phrase from memory when it is done with them, also when it stops with an error. It reads the phrase and the key file without stdio, so no library buffer keeps a copy. It asks the system to keep the keys, the text of the key file, the phrase and the working variables of the cipher in RAM, and the 2 GiB of the phrase derivation as well when the system allows it. Your data is not locked, because it can be as large as the file, and without enough locked memory the system can still swap any of this to disk; encrypted swap is the remedy, and hibernation (suspend to disk) writes all of RAM to disk whatever a program locked, so do not hibernate while you work with secrets, or encrypt the disk. AES-256 runs on the AES instructions of the CPU or, where the CPU has none, as bitsliced code, so its running time and memory access pattern do not depend on the key or the data; the Argon2id phrase derivation reads memory at data-dependent addresses after its first half pass, which Argon2i, the default, does not; see [ANALYSIS.md](ANALYSIS.md).
+This kind of security is not trivial because, for example, original files won't be destroyed. If you work on a computer connected to a LAN or WAN, it's also possible for someone else to peek at your computer. HappyAES keeps your data in a single buffer that is encrypted or decrypted in place and wiped after writing, and erases keys and the phrase from memory when it is done with them, also when it stops with an error. It reads the phrase and the key file without stdio, so no library buffer keeps a copy. It asks the system to keep the keys, the text of the key file, the phrase and the working variables of the cipher in RAM, the tweaks that threads compute ahead for a large file and the stacks of those threads included, and the 2 GiB of the phrase derivation as well when the system allows it. Your data is not locked, because it can be as large as the file, and without enough locked memory the system can still swap any of this to disk; encrypted swap is the remedy, and hibernation (suspend to disk) writes all of RAM to disk whatever a program locked, so do not hibernate while you work with secrets, or encrypt the disk. AES-256 runs on the AES instructions of the CPU or, where the CPU has none, as bitsliced code, and SHA-256 on the SHA instructions or as portable code, so their running time and memory access pattern do not depend on the key or the data; the Argon2id phrase derivation reads memory at data-dependent addresses after its first half pass, which Argon2i, the default, does not; see [ANALYSIS.md](ANALYSIS.md).
 
 All of the following is best effort: a failing call is ignored and the program carries on, and none of it is a boundary against root or an administrator, who can read any process.
 

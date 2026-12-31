@@ -57,9 +57,9 @@ ctest --test-dir build -C Release --output-on-failure
 
 The program is `build\Release\happyaes.exe`, with the C++ runtime linked in. MinGW-w64 GCC builds it too (MSYS2 UCRT64: `cmake -S . -B build -G Ninja`). On Linux, the preset `mingw-x86_64` compiles and links the Windows program with MinGW-w64 (`g++-mingw-w64-x86-64`) without running it.
 
-*AES instructions*
+*AES and SHA instructions, threads*
 
-The build holds two implementations of AES-256: bitsliced code for every CPU, and code for the AES instructions of the CPU (AES-NI on x86-64, the ARMv8 Cryptography Extensions on arm64). The program decides when it runs: it uses the instructions when the CPU has them and the bitsliced code otherwise. The files are the same either way. Add `-DHAPPYAES_HW_AES=OFF` to the configure command to build the bitsliced code only.
+The build holds two implementations of AES-256: bitsliced code for every CPU, and code for the AES instructions of the CPU (AES-NI on x86-64, the ARMv8 Cryptography Extensions on arm64). The program decides when it runs: it uses the instructions when the CPU has them and the bitsliced code otherwise. The same holds for SHA-256, which makes the keys, the tweaks and the tag: portable code for every CPU, and code for the SHA instructions of the CPU (the SHA extensions on x86-64, the ARMv8 Cryptography Extensions on arm64). For a file of 256 KiB or more the program computes the tweaks on up to four more threads, one fewer than the CPUs it may use, ahead of the encryption; on one CPU it runs alone. The files are the same either way. Add `-DHAPPYAES_HW_AES=OFF` or `-DHAPPYAES_HW_SHA=OFF` to the configure command to build the portable code only.
 
 **Verifying a build.** `cmake --build --preset ci --target sbom` writes `build/ci/happyaes.cdx.json`, a CycloneDX SBOM of the program with its SHA-256; @sec:se-verifying-a-build says more, and @sec:se-verifying-a-download how to verify a download.
 

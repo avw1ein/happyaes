@@ -44,28 +44,26 @@ those on HappyAES, each with its work, data and memory.
   hibernation while it exists; macOS and Windows have no such mapping, so there the table can be
   paged out unless it is locked; `requirelock` on the command line, or `HAPPYAES_REQUIRE_LOCK=1`,
   makes the program stop (error 15) when it cannot lock the table.
-- **Timing and cache observation on a shared machine.** AES-256 (the bitsliced code and the AES
-  instructions of the CPU), SHA-256 and HMAC, BLAKE2b, the key derivation, the cipher, the
-  padding, the MAC compare, the key file decoding, Argon2i and the canonical form of a phrase (the
-  UTF-8 check, the Unicode normalisation, the count of its characters) are free of
-  secret-dependent branches and addresses (checked with Valgrind, a disassembly report and a
-  timing test; measured, not proved). Of a phrase such an observer can learn the length of the
-  line it is typed as, the length of its canonical form and whether it is refused, and nothing
-  about its characters. The removal of the padding after authentication depends on the length of
-  the data, which is public. Argon2id reads memory at data-dependent addresses in its second half,
-  by design (RFC 9106). A local observer on the same machine could use that to test phrase guesses
-  offline. Argon2i addresses memory independently of the phrase, and it is what the program
-  derives the key of a phrase with unless `argon2id` on the command line or `HAPPYAES_ARGON2ID=1`
-  asks for Argon2id. If other, untrusted code runs on the processor you encrypt on (a shared
-  server, a virtual machine on shared hardware), encrypt without those. What the terminal and the
-  keyboard driver do with a phrase while it is typed is outside the program. Argon2i takes about
-  four times as long as Argon2id, and it is no defence against a host that can read the process's
-  memory. Opening a file needs no option: its header says which of the two derivations made its
-  key, and the program runs that one. It runs no other: a header that asks for less memory, or for
-  other passes or lanes than encryption writes, is error 13 before the phrase is used, so a file
-  cannot choose a cheap derivation for your phrase. A file can name either of the two, so a file
-  made with `argon2id` is opened with Argon2id; open a file that someone else gave you on a machine
-  where no untrusted code runs if this is your concern.
+- **Timing and cache observation on a shared machine.** AES-256 (the bitsliced code and the AES instructions
+  of the CPU), SHA-256 and HMAC (the portable code and the SHA instructions of the CPU), BLAKE2b, the key
+  derivation, the cipher, the padding, the MAC compare, the key file decoding, Argon2i and the canonical form
+  of a phrase (the UTF-8 check, the Unicode normalisation, the count of its characters) are free of
+  secret-dependent branches and addresses (checked with Valgrind, a disassembly report and a timing test;
+  measured, not proved). Of a phrase such an observer can learn the length of the line it is typed as, the
+  length of its canonical form and whether it is refused, and nothing about its characters. The removal of the
+  padding after authentication depends on the length of the data, which is public. Argon2id reads memory at
+  data-dependent addresses in its second half, by design (RFC 9106). A local observer on the same machine
+  could use that to test phrase guesses offline. Argon2i addresses memory independently of the phrase, and it
+  is what the program derives the key of a phrase with unless `argon2id` on the command line or
+  `HAPPYAES_ARGON2ID=1` asks for Argon2id. If other, untrusted code runs on the processor you encrypt on (a
+  shared server, a virtual machine on shared hardware), encrypt without those. What the terminal and the
+  keyboard driver do with a phrase while it is typed is outside the program. Argon2i takes about four times as
+  long as Argon2id, and it is no defence against a host that can read the process's memory. Opening a file
+  needs no option: its header says which of the two derivations made its key, and the program runs that one.
+  It runs no other: a header that asks for less memory, or for other passes or lanes than encryption writes,
+  is error 13 before the phrase is used, so a file cannot choose a cheap derivation for your phrase. A file
+  can name either of the two, so a file made with `argon2id` is opened with Argon2id; open a file that someone
+  else gave you on a machine where no untrusted code runs if this is your concern.
 - **Look-alike phrases.** Different characters that look alike (straight and curly quotes, a Latin
   and a Cyrillic letter) give different keys, and a shell that changes the encoding of a phrase
   before the program sees it gives the key of another phrase, with no error (Windows PowerShell 5.1
@@ -75,12 +73,13 @@ those on HappyAES, each with its work, data and memory.
 
 ## What has not been verified {#sec:se-what-has-not-been-verified}
 
-No part of HappyAES has been reviewed by anyone outside the project: the AES-256 code (bitsliced,
-and with the AES instructions of the CPU), SHA-256 and HMAC-SHA-256, the tweaked chaining, the key
-derivation and the format itself are this project's own work. The tests check the primitives
-against the vectors of their standards, the two AES-256 implementations against each other, and
-the keys, the tweaks, the cipher and the files of the format against known answers computed by an
-independent implementation; they do not show that the construction is sound.
+No part of HappyAES has been reviewed by anyone outside the project: the AES-256 code (bitsliced, and with the
+AES instructions of the CPU), SHA-256 and HMAC-SHA-256 (portable, and with the SHA instructions of the CPU),
+the tweaked chaining, the threads that compute the tweaks ahead, the key derivation and the format itself are
+this project's own work. The tests check the primitives against the vectors of their standards, the two
+AES-256 and the two SHA-256 implementations against each other, the cipher with and without threads against
+each other, and the keys, the tweaks, the cipher and the files of the format against known answers computed by
+an independent implementation; they do not show that the construction is sound.
 
 The strength figures come from proofs in @part:security that rest on assumptions about
 the two primitives, as the proofs of the standard modes do; the quantum figure, 2^128, is a count of
@@ -114,10 +113,11 @@ Named, because the test machines cannot show them (details in @part:verification
   limit, so that test is skipped there;
 - the `memfd_secret` mapping of the 2 GiB table itself: the test machine has a lock limit far below
   2 GiB, so only the fallback and a mapping of 2 MiB are exercised;
-- the program on a CPU without AES instructions: every test machine has them. The bitsliced AES-256
-  code is tested in every build, and a build without the code for the instructions
-  (`-DHAPPYAES_HW_AES=OFF`) runs the whole suite on it; that a normal build finds no instructions
-  on such a CPU and takes the bitsliced code has not been seen;
+- the program on a CPU without AES instructions: every test machine has them. The bitsliced AES-256 code is
+  tested in every build, and a build without the code for the instructions (`-DHAPPYAES_HW_AES=OFF`) runs the
+  whole suite on it; that a normal build finds no instructions on such a CPU and takes the bitsliced code has
+  not been seen. The same holds for the SHA instructions (`-DHAPPYAES_HW_SHA=OFF`), except on a runner whose
+  CPU lacks them, where the line `info: SHA-256` of `primitives` says that the portable code runs;
 - the Windows build on the test machine: it is compiled and linked there with MinGW-w64, and its tests
   (the console, PowerShell and `cmd.exe`, the residue scan, the hardening of the process) run on GitHub's
   Windows runners only, x86-64 and arm64;

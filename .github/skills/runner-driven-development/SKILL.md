@@ -9,7 +9,7 @@ HappyAES has five workflows, on Linux, macOS and Windows runners of both archite
 
 | Workflow | Starts on | Jobs | Runners |
 |---|---|---|---|
-| [build.yml](../../workflows/build.yml) | a push of a branch that changes more than documents; by hand | 21: gate, Linux gcc and clang, arm64, static (2, on Ubuntu 22.04 as in the release), portable AES, sanitizers, macOS universal (arm64 and Intel), Windows MSVC (x86-64, arm64), MinGW, interop (7 runners, 7 x 7 builds), record; without macOS (`CI_MACOS`) 17, interop 5 x 5 | `ubuntu-22.04`, `ubuntu-22.04-arm`, `ubuntu-24.04`, `ubuntu-24.04-arm`, `macos-26`, `macos-15-intel`, `windows-2025-vs2026`, `windows-11-arm` |
+| [build.yml](../../workflows/build.yml) | a push of a branch that changes more than documents; by hand | 22: gate, Linux gcc and clang, arm64, static (2, on Ubuntu 22.04 as in the release), portable AES and SHA-256, ThreadSanitizer, sanitizers, macOS universal (arm64 and Intel), Windows MSVC (x86-64, arm64), MinGW, interop (7 runners, 7 x 7 builds), record; without macOS (`CI_MACOS`) 18, interop 5 x 5 | `ubuntu-22.04`, `ubuntu-22.04-arm`, `ubuntu-24.04`, `ubuntu-24.04-arm`, `macos-26`, `macos-15-intel`, `windows-2025-vs2026`, `windows-11-arm` |
 | [constant-time.yml](../../workflows/constant-time.yml) | a push of a branch that changes the code it checks; by hand | 21: gate, Valgrind (2 architectures x 2 compilers x 3 levels, Linux), timing (6), sanitizers on macOS arm64, record; without macOS 18 | `ubuntu-24.04`, `ubuntu-24.04-arm`, `macos-26`, `macos-15-intel`, `windows-2025-vs2026`, `windows-11-arm` |
 | [unicode.yml](../../workflows/unicode.yml) | a push of a branch that changes the text code or its tables; by hand | 1 | `ubuntu-24.04` |
 | [book.yml](../../workflows/book.yml) | a push of a branch that changes a document, `doc/`, `src/version.h` or the licences; by hand | 1: the check that the book is in step and its build, or nothing when `CI_BOOK` is `false` | `ubuntu-24.04` |
@@ -89,7 +89,7 @@ GitHub Copilot reads and Claude Code imports through `CLAUDE.md`, has the same r
   (a fast-forward; refused when `main` has moved, and then the branch takes `main` in and runs again). The
   push of `main` then finds the record of the branch run and skips the jobs. Documents may go to `main`
   directly: they start nothing but `book.yml`, one Linux job.
-- One push for one batch. Every push of code costs the 21 jobs of `build.yml`, four of them on macOS and
+- One push for one batch. Every push of code costs the 22 jobs of `build.yml`, four of them on macOS and
   six on Windows, and up to 21 more of `constant-time.yml`, three of them on macOS: the local check list
   (`tools/check_local.sh`) passes first, and code, tests and documents go in the same push. A second push
   is for a failure the report shows, not for a tidy-up. A newer push of a branch cancels the run of the one

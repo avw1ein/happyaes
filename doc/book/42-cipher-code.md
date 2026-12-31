@@ -24,7 +24,7 @@ The label is the format name, a space and a word, without a terminating zero, fo
 
 ### One block {#sec:st-5-2}
 
-The block is 16 bytes, and one block goes through one AES-256 (FIPS 197, fourteen rounds) under the AES key of the file: `HappyAesCipher::encrypt_block` and `decrypt_block` call `Aes256::block`. `Aes256` works on four 16-byte words at a time (`layer`); `block` copies the one word into the first of four, runs `layer` with the other three words zero and copies the result back. CBC encryption is sequential, so the cipher always runs one word.
+The block is 16 bytes, and one block goes through one AES-256 (FIPS 197, fourteen rounds) under the AES key of the file: `HappyAesCipher::encrypt_block` and `decrypt_block` call `Aes256::block`. `Aes256` works on four 16-byte words at a time (`layer`). With the portable code `block` copies the one word into the first of four, runs `layer` with the other three words zero and copies the result back; with the AES instructions it runs the one word alone (`aes_hw_encrypt1`, `aes_hw_decrypt1`). CBC encryption is sequential, so it runs one word at a time; decryption runs four (@sec:st-5-3).
 
 ```mermaid
 flowchart TD
@@ -53,7 +53,16 @@ The AES key is never used without the tweak: the input of AES is the plaintext b
 
 For block *i*: `C_i = AES_k(P_i XOR C_{i-1} XOR T_i) XOR T_i`, with `C_{-1}` the random IV. Decryption reverses the steps: `P_i = AES_k^-1(C_i XOR T_i) XOR T_i XOR C_{i-1}`.
 
-The tweak `T_i` is 16 bytes and differs for every block index. `tweak_pair(j)` is HMAC-SHA-256 under the tweak key of the label `HappyAES 1.0.0 block` and *j* as 8 bytes, most significant first; its 32 bytes are `T_{2j}` (the first 16) and `T_{2j+1}` (the last 16). `cbc_encrypt` and `cbc_decrypt` compute a pair at every even block and wipe it when the last block is done. The tweak key depends on every bit of K and on the salt, so every block of every file is encrypted by its own instance of the cipher: its own tweak under keys that no other file has.
+The tweak `T_i` is 16 bytes and differs for every block index. `tweak_pair(j)` is HMAC-SHA-256 under the tweak key of the label `HappyAES 1.0.0 block` and *j* as 8 bytes, most significant first; its 32 bytes are `T_{2j}` (the first 16) and `T_{2j+1}` (the last 16). The tweak key depends on every bit of K and on the salt, so every block of every file is encrypted by its own instance of the cipher: its own tweak under keys that no other file has.
+
+The tweaks depend on the tweak key and the index of the block, not on the data, so they can be computed before the blocks that use them; the chain of encryption cannot, because every block needs the one before. `cbc_encrypt` and `cbc_decrypt` take the number of threads that compute tweaks ahead, which `seal` and `unseal` get from `tweak_workers(usable_cpus(), blocks)`:
+
+- A chunk is 512 pairs: the tweaks of 1024 blocks, 16 KiB of data. A file of fewer than 16 chunks (256 KiB) gets no threads, and neither does a process that may use one CPU; otherwise one CPU stays for the chain and the others compute tweaks, at most four: `min(4, CPUs - 1)`.
+- Without threads the caller computes two pairs at a time, the tweaks of four blocks, and wipes them when the last block is done.
+- With threads, the cipher makes a ring of `2 * threads + 2` slots of a chunk each in locked memory (`locked_alloc`) and starts the threads (`start_thread`). Each chunk is claimed once, by a thread or by the chain, through an atomic counter. A thread fills the slot of chunk *k* only when the chain has used chunk *k* minus the number of slots, and then marks it ready. The chain takes the chunks in order: one that nobody has claimed it computes itself, so it waits only for a chunk that a thread is computing, never for a thread that has not started. The ring therefore cannot stall, whatever number of threads the system gives, none included. A thread that waits pauses the CPU 64 times and then gives up its time slice, so a machine with fewer CPUs than threads goes on. After the last chunk the threads are joined and the ring is wiped (`locked_free`).
+- The bytes of a file are the same for every number of threads; `test_primitives` checks 0 to 7 threads against a plain CBC written in the test, block by block with `tweak_pair` and `encrypt_block`.
+
+Decryption needs only the ciphertext block before a block, so it sends four blocks at a time through one `layer`.
 
 ```mermaid
 flowchart LR

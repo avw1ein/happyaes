@@ -13,13 +13,17 @@ know:
 - **In scope of `ct_valgrind`:** the AES key schedule and the layer in both directions, with a secret key and
   secret data: the portable code always, and the glue around the AES instructions of the CPU where the build
   and the CPU have them (key and block are those of FIPS 197 appendix C.3, so the answer is checked too).
-  SHA-256, HMAC and BLAKE2b over secret input, HMAC with a secret key. The MAC compare with a secret on either
-  side. `hex_digit` for every byte value. `derive_keys` from a secret key file, the round keys and the tweak
-  key made of the result, `pad16` with the secret mask, CBC with its tweaks over secret plaintext, and what
-  `unseal` does with the ciphertext: the same keys, the tag compare, the decryption. One block through AES on
-  its own. The whole `seal` with a secret key file and secret plaintext. `derive_keys` from a secret phrase
-  through Argon2i with a table of 1 MiB, compared with a run without secrets. `utf16_to_utf8` over a secret
-  line of a Windows console with pairs and halves of pairs.
+  SHA-256, HMAC and BLAKE2b over secret input, HMAC with a secret key, and a key longer than a block, which is
+  hashed first; SHA-256 and HMAC with the portable code and with the SHA instructions where Valgrind offers
+  them (Valgrind 3.26 on x86-64 does not: its CPUID has no SHA extensions, and the instruction stops the
+  program, so there the portable code runs). The MAC compare with a secret on either side. `hex_digit` for
+  every byte value. `derive_keys` from a secret key file, the round keys and the tweak key made of the result,
+  `pad16` with the secret mask, CBC with its tweaks over secret plaintext, CBC over three chunks and five
+  blocks of secret plaintext with two threads that compute the tweaks ahead, both ways, and what `unseal` does
+  with the ciphertext: the same keys, the tag compare, the decryption. One block through AES on its own. The
+  whole `seal` with a secret key file and secret plaintext. `derive_keys` from a secret phrase through Argon2i
+  with a table of 1 MiB, compared with a run without secrets. `utf16_to_utf8` over a secret line of a Windows
+  console with pairs and halves of pairs.
 - **Out of scope by design:** Argon2id (its second half pass addresses memory by data), and `unpad16`, which
   runs after authentication and branches on the length of the last block, which is public then. `unseal` as
   a whole branches on its tag check, so its pieces are run instead.
@@ -44,26 +48,26 @@ know:
   which runs `ct_branches` with `aarch64-linux-gnu-objdump`; for the three levels:
   `cmake --preset arm64 -B build/ct-arm64-O0 -DHAPPYAES_OPT_LEVEL=0 && cmake --build build/ct-arm64-O0 && ctest --test-dir build/ct-arm64-O0 -L constant-time --output-on-failure -V`,
   and the same with `2` and `3`. By hand: `OBJDUMP=aarch64-linux-gnu-objdump tools/ct_branches.sh build/arm64/happyaes`.
-- **The branch report.** `tools/ct_branches.sh` cannot tell a loop over a public length from a
-  branch on a secret, so only `hex_digit` is enforced. It lists the functions whose names hold `Aes256`,
-  `aes_hw`, `Sha256`, `Hmac256`, `Blake2b`, `blake2b_long`, `ct_equal`, `hex_digit`, `HappyAesCipher`, `pad16`
-  or `derive_keys`, and the functions of the phrase normaliser; a function with secrets that is added under
-  another name has to be added to that list. For the functions of the normaliser (the list `NO_DIVISION`
-  of the script) a division instruction is a failure: a division takes a time that depends on its operands
-  on many CPUs, and Valgrind does not see that. The control is the rest of the binary, in which the script
-  must see a division. Read the report when a compiler changes.
+- **The branch report.** `tools/ct_branches.sh` cannot tell a loop over a public length from a branch on a
+  secret, so only `hex_digit` is enforced. It lists the functions whose names hold `Aes256`, `aes_hw`,
+  `Sha256`, `sha256_hw`, `Hmac256`, `Blake2b`, `blake2b_long`, `ct_equal`, `hex_digit`, `HappyAesCipher`,
+  `TweakRing`, `tweak_workers`, `pad16` or `derive_keys`, and the functions of the phrase normaliser; a
+  function with secrets that is added under another name has to be added to that list. For the functions of
+  the normaliser (the list `NO_DIVISION` of the script) a division instruction is a failure: a division takes
+  a time that depends on its operands on many CPUs, and Valgrind does not see that. The control is the rest of
+  the binary, in which the script must see a division. Read the report when a compiler changes.
 - **`ct_timing`.** Two classes of input are timed in random order and compared with Welch's t-test, after
   dropping the slowest 5 %. A test passes if |t| < 10 in any of 3 rounds (noise passes in some round; a leak
-  does not), and the early-exit compare of the control must show |t| > 10 in its first round. The classes:
-  a MAC that differs at its first or at its last byte (the compare, and a whole `unseal` with a wrong tag);
+  does not), and the early-exit compare of the control must show |t| > 10 in its first round. The classes: a
+  MAC that differs at its first or at its last byte (the compare, and a whole `unseal` with a wrong tag);
   digits against non-digits; a zero key against a random one (`Aes256::setkey`, `derive_keys`); zero against
   random data (`Aes256::layer` both directions, with the portable code and with the AES instructions; four
-  blocks through the cipher in CBC with its tweaks; HMAC-SHA-256, also with a zero or a random key); and
-  three lines of 24 bytes through `phrase_scan`: ASCII, eight characters of other scripts, and eight times
-  U+FDFA, which becomes 144 code points; and 24 UTF-16 code units of ASCII against 12 surrogate pairs
-  through `utf16_to_utf8`. Valgrind does not see what the CPU does inside an AES instruction;
-  this test is what runs them. Run it at scale 10 on an otherwise idle machine; a busy machine gives noise,
-  and a leak shows as a |t| that grows with the number of samples.
+  blocks through the cipher in CBC with its tweaks; HMAC-SHA-256 with the portable SHA-256 and with the SHA
+  instructions, also with a zero or a random key); and three lines of 24 bytes through `phrase_scan`: ASCII,
+  eight characters of other scripts, and eight times U+FDFA, which becomes 144 code points; and 24 UTF-16 code
+  units of ASCII against 12 surrogate pairs through `utf16_to_utf8`. Valgrind does not see what the CPU does
+  inside an AES or a SHA instruction; this test is what runs them. Run it at scale 10 on an otherwise idle
+  machine; a busy machine gives noise, and a leak shows as a |t| that grows with the number of samples.
 - **Native only.** Valgrind does not run under QEMU user mode, and timings under emulation say nothing about
   a real CPU: on arm64, `ct_valgrind` and `ct_timing` need a native arm64 machine, where the preset `ci` and
   the timing build of @sec:te-1 run them as on x86-64. The workflow
@@ -94,16 +98,18 @@ C library is. On a native arm64 machine the same two arm64 commands run without 
 x86-64 build copied over. Every file name is `<label>.<case>.haes`; the directory may hold the files of any
 number of builds, and every label named to `--interop-check` must have all the cases.
 
-Cases, seven for every build: binary and armored, each with the key file `sample.key`, the ASCII phrase
-(`The quick brown fox jumps over the lazy dog, again and again.`) and the non-ASCII phrase of the fixtures
+Cases, eight for every build: binary and armored, each with the key file `sample.key`, the ASCII phrase (`The
+quick brown fox jumps over the lazy dog, again and again.`) and the non-ASCII phrase of the fixtures
 (`build/ci/test_e2e --nfc-phrase` prints it), and armored with the same text typed another way (a byte order
 mark, decomposed accents, a no-break space, the ohm and micro signs, full-width and half-width forms, a zero
-width space, a soft hyphen, a trailing ideographic space; it must open with the NFC form). The check insists
-on the format of every file before it opens it: a binary file must begin with the magic `H A 01 00` and an
-armored one must hold the BEGIN line of format 1.0.0. The phrase files are made with `argon2id`, which takes
-a quarter of the time, except `binary-ascii-phrase`, which is made with what the program does when nothing
-asks, Argon2i; decryption follows the header. The text has all 256 byte values and all three line endings
-(70001 bytes, then CR LF, CR and LF). The time of every file is logged in milliseconds, made and opened.
+width space, a soft hyphen, a trailing ideographic space; it must open with the NFC form), and binary with the
+key file and a text of 1 MiB and 17 bytes (`binary-keyfile-1mib`), whose tweaks threads compute ahead where
+the machine has more than one CPU. The check insists on the format of every file before it opens it: a binary
+file must begin with the magic `H A 01 00` and an armored one must hold the BEGIN line of format 1.0.0. The
+phrase files are made with `argon2id`, which takes a quarter of the time, except `binary-ascii-phrase`, which
+is made with what the program does when nothing asks, Argon2i; decryption follows the header. The text has all
+256 byte values and all three line endings (70001 bytes, then CR LF, CR and LF; the text of 1 MiB repeats it).
+The time of every file is logged in milliseconds, made and opened.
 
 Windows adds five cases, which a label that begins with `windows` must have: a key file written by Windows
 PowerShell 5.1 with `>` (UTF-16 with a byte order mark), the phrase piped by Windows PowerShell 5.1 with a
@@ -121,10 +127,10 @@ opens every file on `macos-26` and on `macos-15-intel`, so both of its slices do
 has four binaries, opened on four runners.
 
 Big endian. The preset `s390x` builds the program for s390x and runs, under QEMU, the unit tests and the test
-`interop` (`cmake/interop_test.cmake`): the s390x build and the `ci` build
-(`HAPPYAES_INTEROP_PEER`) each make the seven files (labels `s390x` and `linux-x64`), and each opens all 14.
-The s390x build has the portable AES only. `test_e2e` is not run there as a whole: QEMU does not limit the
-address space of a child, and the residue scan looks for the little-endian form of some marks.
+`interop` (`cmake/interop_test.cmake`): the s390x build and the `ci` build (`HAPPYAES_INTEROP_PEER`) each make
+the eight files (labels `s390x` and `linux-x64`), and each opens all 16. The s390x build has the portable AES
+and SHA-256 only. `test_e2e` is not run there as a whole: QEMU does not limit the address space of a child,
+and the residue scan looks for the little-endian form of some marks.
 
 ## Reading and using the local and runner results {#sec:te-7}
 
@@ -157,25 +163,28 @@ file or a diagram without its figure; it runs no test of the program. What to lo
 
 | Build | Expected `skipped:` lines and left-out tests |
 |---|---|
-| `ci`, native | the same file in another case, on a case-sensitive file system (the default on Linux); otherwise none, unless the lock limit is below 1 MiB (memory locking tests), the kernel has no `memfd_secret` or refuses it (`secret_map`), the account cannot give a file to another user (a FIFO of another user), or the build or the CPU has no AES instructions (the comparison of the two AES implementations) |
-| portable AES | the comparison of the two AES implementations |
+| `ci`, native | the same file in another case, on a case-sensitive file system (the default on Linux); otherwise none, unless the lock limit is below 1 MiB (memory locking tests), the kernel has no `memfd_secret` or refuses it (`secret_map`), the account cannot give a file to another user (a FIFO of another user), or the build or the CPU has no AES or no SHA instructions (the comparison of the two AES or of the two SHA-256 implementations) |
+| portable AES and SHA-256 | the comparison of the two AES and of the two SHA-256 implementations |
 | static | the preloaded scan is left out (the scan binary scans) |
 | sanitizers | the residue scan, error 7 with too little memory, the stack scrub test and the locking tests; `ct_valgrind` is not built |
+| ThreadSanitizer | those of sanitizers |
 | fuzzer | only `fuzz_parsers` and `fuzz_parsers_detects_a_fault` are built and run |
 | `arm64` under QEMU | error 7 with too little memory, `secret_map`, a kill while the output is written (QEMU has no seccomp filter); the preloaded scan, `ct_valgrind` and `ct_timing` are left out |
-| `s390x` under QEMU | `secret_map`, the comparison of the two AES implementations (the build has the portable AES only); only `primitives` and `interop` run |
+| `s390x` under QEMU | `secret_map`, the comparison of the two AES and of the two SHA-256 implementations (the build has the portable code only); only `primitives` and `interop` run |
 | `mingw-x86_64` | nothing runs: the Windows code is compiled and linked, and its hardening is read |
 | Windows runners (MSVC, MinGW) | `secret_map` (Windows has no such mapping), a FIFO as output (no FIFO in the file system), the warning about a key file that others can read (no file modes), a signal while the output is written (the size of a file cannot be limited) and a kill at that moment (no filter that ends the program there); the symbolic link cases run (the runners allow them), and PowerShell and `cmd.exe` are there; on a machine without them those cases are skipped. The preloaded scan, `ct_valgrind` and `ct_branches` are left out |
 | macOS runners (`universal`; the sanitizer build of `ci` has those of sanitizers as well) | `secret_map` (macOS has no such mapping), error 7 with too little memory (`setrlimit` refuses a limit on the address space below what is mapped already, so no child can be limited), a kill while the output is written (no seccomp filter, and no file without a name); the same file in another case runs on the case-insensitive file system of the runners. The preloaded scan, `ct_valgrind` and `ct_branches` are left out |
 | Linux runners of `build.yml` and the release | those of `ci`, native (and of static for the static builds); the release runners have no Valgrind, so `ct_valgrind` is not built there |
 
-- **The `info:` lines of `primitives`.** Which AES code the program uses on this machine and what one pass
-  of a layer over data in memory does with it (MB/s, the portable code next to the AES instructions where
-  both are there); what `available_memory()` reports; and that the process hardening is in force
-  (`RLIMIT_CORE is 0 and the process is not dumpable`).
-- **CPU-dependent results.** Which AES code runs and what a residue scan can see depend on the CPU. Note the
-  CPU with a result, compare the variants on one machine (`ci` against the portable build), and repeat the
-  residue test several times after a change near `scrub_stack` (@sec:te-3).
+- **The `info:` lines of `primitives`.** Which AES code the program uses on this machine and what one pass of
+  a layer over data in memory does with it (MB/s, the portable code next to the AES instructions where both
+  are there); whether it uses the SHA instructions; how many CPUs the process may use and how many threads
+  compute the tweaks of a file of 1 MiB ahead; what `available_memory()` reports; and that the process
+  hardening is in force (`RLIMIT_CORE is 0 and the process is not dumpable`).
+- **CPU-dependent results.** Which AES and SHA-256 code runs, how many threads compute tweaks and what a
+  residue scan can see depend on the CPU. Note the CPU with a result, compare the variants on one machine
+  (`ci` against the portable build), and repeat the residue test several times after a change near
+  `scrub_stack` (@sec:te-3).
 - **Runner labels.** Every label is pinned, never `*-latest` for a build: `ubuntu-24.04`, `ubuntu-24.04-arm`,
   `macos-26` (arm64), `macos-15-intel`, `windows-2025-vs2026` and `windows-11-arm` for `build.yml` and
   `constant-time.yml`, `ubuntu-24.04` for `unicode.yml` and the book; `ubuntu-22.04` and `ubuntu-22.04-arm` for the Linux
@@ -189,12 +198,15 @@ file or a diagram without its figure; it runs no test of the program. What to lo
   CPU, and the AES instructions it runs are those that QEMU emulates (@sec:te-8).
 - **The timing test.** Read the |t| of every line, not only the verdict: a |t| that grows from scale 1 to
   scale 10 is a leak; one that jumps between runs is a busy machine.
-- **Measured on the local machine** (x86-64 with AES-NI, the build of the `ci` preset): encrypting 16 MiB
-  with a key file runs at 49 MB/s; 1 MiB takes 0.03 s each way and 16 MiB 0.34 s each way, and
-  16 MiB takes 0.80 s to encrypt and 0.90 s to decrypt with `-DHAPPYAES_HW_AES=OFF`. A phrase adds about 7.6 s with Argon2i and about
-  1.8 s with Argon2id. The flush of the output to the disk is not in
-  these times: it adds about 10 ms to a run of 1 MiB or of 16 MiB on ext4 on an NVMe drive (the median of 9
-  runs, with and without the flush). The interop step logs the time of every file.
+- **Measured on the local machine** (x86-64 with AES-NI and the SHA extensions, 20 cores, the build of the
+  `ci` preset, with a key file, the median of three runs): on one core, where the program starts no threads,
+  16 MiB take 0.12 s to encrypt (140 MB/s) and 0.095 s to decrypt, and 1 MiB 0.009 s and 0.008 s; on all
+  cores, where four threads compute the tweaks ahead, 16 MiB take 0.063 s (266 MB/s) and 0.041 s, and 1 MiB
+  0.005 s and 0.004 s. With `-DHAPPYAES_HW_AES=OFF -DHAPPYAES_HW_SHA=OFF` 16 MiB take 0.73 s and 0.39 s on one
+  core and 0.56 s and 0.22 s on all cores. A phrase adds about 7.6 s with Argon2i and about 1.8 s with
+  Argon2id (program 1.0.0, whose Argon2 is the same). The flush of the output to the disk is not in these
+  times: it adds about 10 ms to a run of 1 MiB or of 16 MiB on ext4 on an NVMe drive (the median of 9 runs,
+  with and without the flush). The interop step logs the time of every file.
 - **Measured on the runners** (program 1.2.0, commit 50c3734, `build.yml` and `constant-time.yml`):
   - One pass of AES-256 over data in memory on `macos-26` (the `universal` build): 56 MB/s with the
     portable code, 1863 MB/s with the AES instructions of the CPU; the sanitizer build of `ci` there, 12 and

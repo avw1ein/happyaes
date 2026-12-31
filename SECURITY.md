@@ -64,7 +64,8 @@ those on HappyAES, each with its work, data and memory.
   paged out unless it is locked; `requirelock` on the command line, or `HAPPYAES_REQUIRE_LOCK=1`,
   makes the program stop (error 15) when it cannot lock the table.
 - **Timing and cache observation on a shared machine.** AES-256 (the bitsliced code and the AES
-  instructions of the CPU), SHA-256 and HMAC, BLAKE2b, the key derivation, the cipher, the
+  instructions of the CPU), SHA-256 and HMAC (the portable code and the SHA instructions of the CPU),
+  BLAKE2b, the key derivation, the cipher, the
   padding, the MAC compare, the key file decoding, Argon2i and the canonical form of a phrase (the
   UTF-8 check, the Unicode normalisation, the count of its characters) are free of
   secret-dependent branches and addresses (checked with Valgrind, a disassembly report and a
@@ -95,9 +96,11 @@ those on HappyAES, each with its work, data and memory.
 ## What has not been verified
 
 No part of HappyAES has been reviewed by anyone outside the project: the AES-256 code (bitsliced,
-and with the AES instructions of the CPU), SHA-256 and HMAC-SHA-256, the tweaked chaining, the key
+and with the AES instructions of the CPU), SHA-256 and HMAC-SHA-256 (portable, and with the SHA
+instructions of the CPU), the tweaked chaining, the threads that compute the tweaks ahead, the key
 derivation and the format itself are this project's own work. The tests check the primitives
-against the vectors of their standards, the two AES-256 implementations against each other, and
+against the vectors of their standards, the two AES-256 and the two SHA-256 implementations against
+each other, the cipher with and without threads against each other, and
 the keys, the tweaks, the cipher and the files of the format against known answers computed by an
 independent implementation; they do not show that the construction is sound.
 
@@ -136,7 +139,9 @@ Named, because the test machines cannot show them (details in [TESTING.md](TESTI
 - the program on a CPU without AES instructions: every test machine has them. The bitsliced AES-256
   code is tested in every build, and a build without the code for the instructions
   (`-DHAPPYAES_HW_AES=OFF`) runs the whole suite on it; that a normal build finds no instructions
-  on such a CPU and takes the bitsliced code has not been seen;
+  on such a CPU and takes the bitsliced code has not been seen. The same holds for the SHA
+  instructions (`-DHAPPYAES_HW_SHA=OFF`), except on a runner whose CPU lacks them, where the line
+  `info: SHA-256` of `primitives` says that the portable code runs;
 - the Windows build on the test machine: it is compiled and linked there with MinGW-w64, and its tests
   (the console, PowerShell and `cmd.exe`, the residue scan, the hardening of the process) run on GitHub's
   Windows runners only, x86-64 and arm64;

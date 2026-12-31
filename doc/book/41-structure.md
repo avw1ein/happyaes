@@ -2,7 +2,7 @@
 
 ## Overview {#sec:st-1}
 
-HappyAES is a single-process command line tool written in C++11 for Linux, macOS and Windows on x86-64 and on arm64, with no third-party dependencies. Everything that needs the operating system is in one platform layer ([@sec:st-2; @sec:st-11]). It reads one input file completely into memory, transforms it, and writes one output file. There is no daemon, network access, or persistent state.
+HappyAES is a single-process command line tool written in C++11 for Linux, macOS and Windows on x86-64 and on arm64, with no third-party dependencies. Everything that needs the operating system is in one platform layer ([@sec:st-2; @sec:st-11]). It reads one input file completely into memory, transforms it, and writes one output file; for a file of 256 KiB or more, up to four threads compute the tweaks of the cipher ahead of it (@sec:st-5-3). There is no daemon, network access, or persistent state.
 
 The program reads and writes one file format, HappyAES 1.0.0, named after the release that introduced it: one layer of AES-256 on a block of 128 bits, in CBC with a secret 128-bit XEX tweak for every block, a random salt and IV, HMAC-SHA-256 for the key derivation, the tweaks and the tag, and Argon2 for a phrase. The key K of a file is 256 bits: four lines of a key file, or 32 bytes of Argon2 output.
 
@@ -22,14 +22,14 @@ The code is split into small units, each with one job. Source files are in `src/
 | Unit | Files | Responsibility |
 |---|---|---|
 | Entry point | `src/main.cpp` | Argument parsing, the choice of the phrase KDF, orchestration, `bad_alloc` handling |
-| Platform | `src/platform.h`, `src/platform_posix.cpp` (Linux, macOS), `src/platform_win32.cpp` (Windows) | Everything that needs the operating system and nothing else does: file calls, the system random generator, the same-file test, available memory, whether the CPU has the AES instructions (`cpu_has_aes`), the environment variables (`argon2i_requested`, `argon2id_requested`, `lock_required`), process hardening, memory and stack locking, the back end of the wiping allocators, the secret mapping of the Argon2 table, messages, the phrase prompt without echo. No other file of the program includes an OS header |
+| Platform | `src/platform.h`, `src/platform_posix.cpp` (Linux, macOS), `src/platform_win32.cpp` (Windows) | Everything that needs the operating system and nothing else does: file calls, the system random generator, the same-file test, available memory, whether the CPU has the AES and the SHA-256 instructions (`cpu_has_aes`, `cpu_has_sha256`), the number of CPUs the process may use (`usable_cpus`), threads with a stack of their own (`start_thread`, `join_thread`), the environment variables (`argon2i_requested`, `argon2id_requested`, `lock_required`), process hardening, memory and stack locking, the back end of the wiping allocators, the secret mapping of the Argon2 table, messages, the phrase prompt without echo. No other file of the program includes an OS header |
 | Common | `src/common.h`, `src/common.cpp` | `Buf` and `SecretBuf` with their wiping allocators, the lengths of the container, the KDF parameter sets (`ARGON2I_KDF`, `ARGON2ID_KDF`, `DEFAULT_KDF`, `KEYFILE_KDF`), error messages and `ExitError`, `readfile`, `readsecretfile` and `writefile`, `randbytes`, `wipe`, `ct_equal`, `value_barrier`, size arithmetic that cannot wrap around |
 | Versions | `src/version.h` | Program version (`PACKAGE_VERSION`); name and magic of the file format (`FORMAT_NAME`, `MAGIC`) |
 | Keys | `src/keys.h`, `src/keys.cpp` | Key file parser, phrase prompt, KDF parameter checks (`kdf_ok`, `kdf_written`), key derivation (`derive_keys`), the branch-free hexadecimal digit (`hex_digit`) |
 | Container | `src/container.h`, `src/container.cpp` | `seal` and `unseal`: the container, the tag, the order of operations |
-| Cipher | `src/happyaes_cipher.h`, `src/happyaes_cipher.cpp` | `HappyAesCipher`: one AES-256 block, the tweaks, CBC; the padding (`pad16`, `unpad16`) |
+| Cipher | `src/happyaes_cipher.h`, `src/happyaes_cipher.cpp` | `HappyAesCipher`: one AES-256 block, the tweaks, CBC, and the threads that compute the tweaks of a large file ahead (`tweak_workers`); the padding (`pad16`, `unpad16`) |
 | AES | `src/aes.h`, `src/aes.cpp`, `src/aes_sbox_ct.h`; `src/aes_hw.h`, `src/aes_x86.cpp`, `src/aes_arm.cpp` | AES-256, encryption and decryption. Two implementations that give the same bytes: a portable one, bitsliced and constant-time, with the S-box and its inverse as circuits; and one with the AES instructions of the CPU (AES-NI on x86-64, the ARMv8 Cryptography Extensions on arm64), used where the build and the CPU have them |
-| Hashes | `src/sha256.h`, `src/blake2b.h` (+ `.cpp`) | SHA-256 with HMAC-SHA-256; BLAKE2b (RFC 7693) with Argon2's variable-length hash $H'$ |
+| Hashes | `src/sha256.h`, `src/blake2b.h` (+ `.cpp`); `src/sha256_hw.h`, `src/sha256_x86.cpp`, `src/sha256_arm.cpp` | SHA-256 with HMAC-SHA-256, in two implementations that give the same bytes: a portable one, and one with the SHA instructions of the CPU (the SHA extensions on x86-64, the ARMv8 Cryptography Extensions on arm64), used where the build and the CPU have them; BLAKE2b (RFC 7693) with Argon2's variable-length hash $H'$ |
 | KDF | `src/kdf.h`, `src/kdf.cpp` | Argon2i and Argon2id (RFC 9106) and the memory check that precedes them |
 | Armor | `src/armor.h`, `src/armor.cpp`, `src/crc32.h`, `src/crc32.cpp` | Binary to text conversion for e-mail, with CRC-32 |
 | Text | `src/text.h`, `src/text.cpp`, `src/unicode_tables.h` | The canonical form of a phrase (UTF-8 check, Unicode normalisation, removal of invisible characters, at most 1000 characters), computed in constant time; decoding of a key file or e-mail text that comes from another system. The tables are generated by `tools/gen_unicode.cpp` |
@@ -40,8 +40,8 @@ Every cryptographic algorithm is implemented here from its standard; no cryptogr
 | Algorithm | Standard | Implementation | Tested against |
 |---|---|---|---|
 | AES-256 | FIPS 197 | `src/aes.cpp`; the S-box and its inverse as the circuits of Boyar and Peralta (113 and 121 gates), written out gate for gate in `src/aes_sbox_ct.h`; the AES instructions in `src/aes_x86.cpp` and `src/aes_arm.cpp` | FIPS 197 appendix C.3 and SP 800-38A F.1.5, both directions, both implementations; both circuits on all 256 bytes against the S-box computed from its definition; the portable code against the AES instructions on random keys and blocks |
-| SHA-256 | FIPS 180-4 | `src/sha256.cpp` | The FIPS 180-4 examples (empty message, `"abc"`, the two-block message, one million `a`) |
-| HMAC-SHA-256 | RFC 2104 (FIPS 198-1) | `src/sha256.cpp` | RFC 4231 test cases 2 and 6 |
+| SHA-256 | FIPS 180-4 | `src/sha256.cpp`; the SHA instructions in `src/sha256_x86.cpp` and `src/sha256_arm.cpp` | The FIPS 180-4 examples (empty message, `"abc"`, the two-block message, one million `a`), both implementations; the two against each other on 300 random messages of up to 1000 bytes, given whole and in random pieces |
+| HMAC-SHA-256 | RFC 2104 (FIPS 198-1) | `src/sha256.cpp` | RFC 4231 test cases 2 and 6, with both implementations of SHA-256 |
 | BLAKE2b | RFC 7693 | `src/blake2b.cpp` | RFC 7693 vectors |
 | Argon2i, Argon2id, $H'$ | RFC 9106 (version 0x13) | `src/kdf.cpp`, `src/blake2b.cpp` | RFC 9106 vectors and the reference implementation's vectors |
 | CRC-32 | IEEE 802.3, as in zlib | `src/crc32.cpp` | Standard check value of `"123456789"` |
@@ -52,7 +52,7 @@ Every cryptographic algorithm is implemented here from its standard; no cryptogr
 
 The program is layered. Higher layers call lower ones; nothing calls upward. `common` is used by almost everything and is omitted from some arrows below for readability.
 
-In words: `main` drives everything. It asks `keys` for key input, `container` for sealing or unsealing, `armor` for text conversion, `common` for file I/O and the platform layer for the environment variables. `container` combines `keys` (key derivation) with `happyaes_cipher` and `sha256` (the tag). `happyaes_cipher` uses `aes` for the block and `sha256` (HMAC) for the tweaks. `aes` has its S-box circuits in `aes_sbox_ct.h`, calls the code for the AES instructions of the CPU (`aes_x86.cpp` or `aes_arm.cpp`, declared in `aes_hw.h`) where the build has it, and asks the platform layer (`cpu_has_aes`) whether the CPU has them. `keys` uses `sha256` (HMAC) to derive the keys and `kdf` (Argon2i and Argon2id) for phrases, and `kdf` uses `blake2b`. `keys` and `armor` use `text` for what comes from outside as text: the phrase, the key file and the e-mail message. The platform layer is below everything else: `common`, `keys`, `kdf`, `aes` and `main` call it, and it calls nothing of the program but `wipe`.
+In words: `main` drives everything. It asks `keys` for key input, `container` for sealing or unsealing, `armor` for text conversion, `common` for file I/O and the platform layer for the environment variables. `container` combines `keys` (key derivation) with `happyaes_cipher` and `sha256` (the tag). `happyaes_cipher` uses `aes` for the block, `sha256` (HMAC) for the tweaks and the platform layer for the threads that compute the tweaks of a large file ahead; `container` asks the platform layer how many CPUs the process may use (`usable_cpus`). `aes` has its S-box circuits in `aes_sbox_ct.h`, calls the code for the AES instructions of the CPU (`aes_x86.cpp` or `aes_arm.cpp`, declared in `aes_hw.h`) where the build has it, and asks the platform layer (`cpu_has_aes`) whether the CPU has them; `sha256` does the same with the code for the SHA instructions (`sha256_x86.cpp` or `sha256_arm.cpp`, declared in `sha256_hw.h`) and `cpu_has_sha256`. `keys` uses `sha256` (HMAC) to derive the keys and `kdf` (Argon2i and Argon2id) for phrases, and `kdf` uses `blake2b`. `keys` and `armor` use `text` for what comes from outside as text: the phrase, the key file and the e-mail message. The platform layer is below everything else: `common`, `keys`, `kdf`, `aes`, `sha256`, `happyaes_cipher`, `container` and `main` call it, and it calls nothing of the program but `wipe`.
 
 ```mermaid
 flowchart TD
@@ -67,15 +67,14 @@ flowchart TD
     kdf["kdf<br/>argon2 (i, id)"]
     blake2b["blake2b<br/>Blake2b, blake2b_long"]
     sha256["sha256<br/>Sha256, Hmac256"]
+    shahw["sha256_x86, sha256_arm<br/>the SHA instructions of the CPU"]
     text["text<br/>canonical_phrase, decode_text"]
     common["common<br/>Buf, SecretBuf, file I/O,<br/>randbytes, errorexit, ct_equal"]
-    platform["platform<br/>files, random numbers, memory, hardening,<br/>cpu_has_aes, environment variables"]
 
     main --> armor
     main --> container
     main --> keys
     main --> common
-    main --> platform
     armor --> crc
     armor --> text
     keys --> text
@@ -87,14 +86,35 @@ flowchart TD
     cipher --> aes
     cipher --> sha256
     aes --> aeshw
-    aes --> platform
+    sha256 --> shahw
     kdf --> blake2b
-    kdf --> platform
     container --> common
     cipher --> common
     keys --> common
-    keys --> platform
     text --> common
+```
+
+**The modules that call the platform layer.**
+
+```mermaid
+flowchart LR
+    main["main.cpp"]
+    container["container"]
+    keys["keys"]
+    cipher["happyaes_cipher"]
+    aes["aes"]
+    sha256["sha256"]
+    kdf["kdf"]
+    common["common"]
+    platform["platform<br/>files, random numbers, memory, hardening,<br/>cpu_has_aes, cpu_has_sha256, threads,<br/>environment variables"]
+
+    main --> platform
+    container --> platform
+    keys --> platform
+    cipher --> platform
+    aes --> platform
+    sha256 --> platform
+    kdf --> platform
     common --> platform
 ```
 
@@ -102,7 +122,7 @@ flowchart TD
 
 Most units are free functions; the stateful parts are small classes and structs.
 
-In words: `HappyAesCipher` is the cipher of the format. At construction it expands the AES key (one `Aes256`) and keys an `Hmac256` object with the tweak key; that object computes the tweaks of two blocks at a time. An `Aes256` keeps the round keys of the code that runs and no others: as bit masks over four words for the portable code, or as the round keys of FIPS 197 and of the equivalent inverse cipher for the AES instructions of the CPU. `Aes256` works on four 16-byte words at once (`layer`); the cipher calls its one-word path `block`, because CBC encryption is sequential. `KeyInput` carries what the user supplied (a phrase, or the four keys of a key file, 32 bytes); `KeyMaterial` is what is left after derivation: the AES key, the tweak key, the MAC key and the mask of the length byte. `KdfParams` are the Argon2 parameters and the variant (Argon2id or Argon2i), stored in the file header. `PhraseScan` is what the constant-time pass over a phrase found (@sec:st-7-1).
+In words: `HappyAesCipher` is the cipher of the format. At construction it expands the AES key (one `Aes256`) and keys an `Hmac256` object with the tweak key; that object computes the tweaks of two blocks at a time, and several threads may use it at once (@sec:st-5-3). An `Aes256` keeps the round keys of the code that runs and no others: as bit masks over four words for the portable code, or as the round keys of FIPS 197 and of the equivalent inverse cipher for the AES instructions of the CPU. `Aes256` works on four 16-byte words at once (`layer`); the cipher encrypts with its one-word path `block`, because CBC encryption is sequential, and decrypts four blocks at a time with `layer`. `Sha256`, like `Aes256`, has a portable implementation and one for the instructions of the CPU, chosen when the program runs (`hardware_available`); `Sha256(hardware)` and `Hmac256(key, klen, hardware)` let a test make the choice. `KeyInput` carries what the user supplied (a phrase, or the four keys of a key file, 32 bytes); `KeyMaterial` is what is left after derivation: the AES key, the tweak key, the MAC key and the mask of the length byte. `KdfParams` are the Argon2 parameters and the variant (Argon2id or Argon2i), stored in the file header. `PhraseScan` is what the constant-time pass over a phrase found (@sec:st-7-1).
 
 ```mermaid
 classDiagram
@@ -113,8 +133,9 @@ classDiagram
         +encrypt_block(b) void
         +decrypt_block(b) void
         +tweak_pair(j, out) void
-        +cbc_encrypt(p, n, iv) void
-        +cbc_decrypt(p, n, iv) void
+        +tweak_pairs(first, count, out) void
+        +cbc_encrypt(p, n, iv, workers) void
+        +cbc_decrypt(p, n, iv, workers) void
     }
     class Aes256 {
         -uint64 ks_[11][8]
@@ -131,13 +152,17 @@ classDiagram
         +uint32 h[8]
         +uint8 buf[64]
         +uint64 total
+        -bool hardware_
+        +Sha256(hardware)
         +update(p, n) void
         +final(out) void
+        +hardware_available() bool$
     }
     class Hmac256 {
         +Sha256 inner
         +Sha256 outer
         +Hmac256(key, klen)
+        +Hmac256(key, klen, hardware)
         +mac(msg, n, out) void
     }
     class Blake2b {
@@ -152,6 +177,16 @@ classDiagram
         +update(b) void
         +value() uint32
     }
+
+    HappyAesCipher *-- Aes256
+    HappyAesCipher *-- Hmac256
+    Hmac256 *-- "2" Sha256
+```
+
+**The keys that reach the cipher.**
+
+```mermaid
+classDiagram
     class KeyInput {
         +bool usephrase
         +bool require_lock
@@ -159,22 +194,20 @@ classDiagram
         +SecretBuf phrase
         +uint8 key[4][8]
     }
-    class KeyMaterial {
-        +uint8 aeskey[32]
-        +uint8 tweakkey[32]
-        +uint8 mackey[32]
-        +uint8 lenmask
-    }
     class KdfParams {
         +uint32 logm
         +uint32 t
         +uint32 p
         +uint32 variant
     }
+    class KeyMaterial {
+        +uint8 aeskey[32]
+        +uint8 tweakkey[32]
+        +uint8 mackey[32]
+        +uint8 lenmask
+    }
+    class HappyAesCipher
 
-    HappyAesCipher *-- Aes256
-    HappyAesCipher *-- Hmac256
-    Hmac256 *-- "2" Sha256
     KeyInput ..> KeyMaterial : derive_keys
     KdfParams ..> KeyMaterial : derive_keys
     KeyMaterial ..> HappyAesCipher : aeskey, tweakkey
@@ -200,11 +233,12 @@ Free functions by unit:
 | Unit | Functions |
 |---|---|
 | common | `Buf` and `SecretBuf` with `SecureAllocator` and `LockedAllocator`, `readfile`, `readsecretfile`, `writefile`, `randbytes`, `wipe`, `ct_equal`, `value_barrier`, `checked_add`, `checked_mul`, `report_error`, `errorexit` and `ExitError`; global `errarg` names the file or argument the next error message refers to |
-| platform (`platform_posix.cpp`, `platform_win32.cpp`) | `secure_zero`, `os_random`, `open_input`, `read_input`, `open_output`, `commit_output`, `remove_output`, `write_output`, `close_file`, `same_file`, `readable_by_others`, `available_memory`, `cpu_has_aes`, `harden_process`, `exit_process`, `lock_memory`, `secret_map`, `lock_stack`, `scrub_stack`, `secure_alloc`, `locked_alloc` (and their `free`), `write_message`, `utf8_args` (Windows), `stdin_is_terminal`, `read_secret_line`, and one function for each environment variable: `lock_required`, `argon2i_requested`, `argon2id_requested`. The scan build adds the hook `residue_scan_at_exit` (@sec:st-9) |
+| platform (`platform_posix.cpp`, `platform_win32.cpp`) | `secure_zero`, `os_random`, `open_input`, `read_input`, `open_output`, `commit_output`, `remove_output`, `write_output`, `close_file`, `same_file`, `readable_by_others`, `available_memory`, `cpu_has_aes`, `cpu_has_sha256`, `usable_cpus`, `harden_process`, `exit_process`, `lock_memory`, `secret_map`, `lock_stack`, `scrub_stack`, `start_thread`, `join_thread`, `pause_cpu`, `yield_thread`, `secure_alloc`, `locked_alloc` (and their `free`), `write_message`, `utf8_args` (Windows), `stdin_is_terminal`, `read_secret_line`, and one function for each environment variable: `lock_required`, `argon2i_requested`, `argon2id_requested`. The scan build adds the hook `residue_scan_at_exit` (@sec:st-9) |
 | keys | `readkeyfile`, `getphrase(confirm)`, `kdf_ok`, `kdf_written`, `derive_keys`, `hex_digit` |
 | container | `seal`, `unseal` |
-| happyaes_cipher | `pad16`, `unpad16` |
-| aes | `aes_sbox`, `aes_inv_sbox` (the circuits of `aes_sbox_ct.h`); `aes_hw_encrypt`, `aes_hw_decrypt`, `aes_hw_inverse_keys` (`aes_hw.h`, in `aes_x86.cpp` and `aes_arm.cpp`) |
+| happyaes_cipher | `tweak_workers`, `pad16`, `unpad16` |
+| aes | `aes_sbox`, `aes_inv_sbox` (the circuits of `aes_sbox_ct.h`); `aes_hw_encrypt`, `aes_hw_decrypt`, `aes_hw_encrypt1`, `aes_hw_decrypt1`, `aes_hw_inverse_keys` (`aes_hw.h`, in `aes_x86.cpp` and `aes_arm.cpp`) |
+| sha256 | `sha256_hw_blocks` (`sha256_hw.h`, in `sha256_x86.cpp` and `sha256_arm.cpp`) |
 | kdf | `argon2` (`argon2id` is the same with the variant fixed) |
 | blake2b | `blake2b_long` |
 | armor | `high2low`, `low2high` |

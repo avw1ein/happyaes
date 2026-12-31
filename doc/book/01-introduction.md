@@ -27,4 +27,4 @@ Features:
 - Linux, macOS and Windows on x86-64 and arm64, one file format: files made on one open on every other.
 - Self-contained: AES-256, SHA-256, HMAC, BLAKE2b, Argon2i, Argon2id and CRC-32 are implemented from their standards, with no external cryptographic library.
 - Easy to use.
-- Expensive to guess: every guess at a phrase costs 2 GiB of memory and about 7.6 seconds, or about 1.8 seconds for a file made with Argon2id. Encryption runs at about 49 MB/s (@sec:rd-2-5).
+- Expensive to guess: every guess at a phrase costs 2 GiB of memory and about 7.6 seconds, or about 1.8 seconds for a file made with Argon2id. Encryption runs at about 140 MB/s on one core and about 266 MB/s on five cores or more (@sec:rd-2-5).

@@ -76,14 +76,14 @@ Three settings are used throughout:
 
 **Every other attack in this book is limited by data.** Differential and linear cryptanalysis, slide attacks, period finding and the collision attacks on HMAC compare many texts of one instance, of one AES key or of one MAC key. The format gives an instance one block, an AES key one file and a MAC key one tag ([@sec:an-3; @sec:an-6; @sec:an-7]). In the deployed scheme the data of these attacks is not costly. **It does not exist, and no amount of work makes it.**
 
-**Data comes at the speed of the key holder's machine.** A year has $2^{24.9}$ seconds. The program encrypts 49 MB/s on one core (@sec:an-14), which is about $3.1$ million blocks of 16 bytes a second, or about $2^{46.4}$ blocks in a year:
+**Data comes at the speed of the key holder's machine.** A year has $2^{24.9}$ seconds. The program encrypts 266 MB/s with the threads that compute the tweaks ahead, on a machine with five cores or more (@sec:an-14), which is about $16.6$ million blocks of 16 bytes a second, or about $2^{48.9}$ blocks in a year:
 
 | What is made | Rate | Whose machine |
 |---|---|---|
 | guesses of $K$ | 9 SHA-256 compressions each | the attacker's, and he may have any number of them |
-| blocks of a file | about $2^{46.4}$ a year on one core | the key holder's, and it is the only one |
-| $2^{64}$ blocks of one file, 256 EiB, the birthday bound of a 128-bit block, from where on a count of equal values tells a file from random data (@sec:an-7-5) | about $2^{17.6}$ years of one core, some 200 000 years | the key holder's |
-| $2^{128}$ blocks of one file, $2^{132}$ bytes, what a linear distinguisher on AES-256 with one mask needs (@sec:an-7-3) | about $2^{81.6}$ years of one core | the key holder's |
+| blocks of a file | about $2^{48.9}$ a year on one machine | the key holder's, and it is the only one |
+| $2^{64}$ blocks of one file, 256 EiB, the birthday bound of a 128-bit block, from where on a count of equal values tells a file from random data (@sec:an-7-5) | about $2^{15.1}$ years of one machine, some 35 000 years | the key holder's |
+| $2^{128}$ blocks of one file, $2^{132}$ bytes, what a linear distinguisher on AES-256 with one mask needs (@sec:an-7-3) | about $2^{79.1}$ years of one machine | the key holder's |
 
 The attacker multiplies the first row by the machines he has, and nobody multiplies the others. A file is read into memory as a whole (@sec:an-9), so a file of one key holder holds what that machine's RAM holds, many orders of magnitude below $2^{64}$ blocks.
 

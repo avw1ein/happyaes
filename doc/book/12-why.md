@@ -46,16 +46,22 @@ Two equal inputs to AES within one file need about 2^64 blocks (256 EiB) for an 
 
 | | Cost | Who pays |
 |---|---|---|
-| Encrypting and decrypting | about 49 MB/s with the AES instructions of the CPU | you. An attacker never runs the cipher, because a guess is checked on the tag |
+| Encrypting and decrypting | about 140 MB/s on one core and 266 MB/s on five cores or more, with the AES and SHA instructions of the CPU | you. An attacker never runs the cipher, because a guess is checked on the tag |
 | One guess at a key file | the tag check of the smallest file: 9 SHA-256 compressions (4 for the MAC key, 5 for the tag) | the attacker, a little |
 | One guess at a phrase | Argon2 with 2 GiB of memory, for every guess: about 7.6 seconds with Argon2i, which is the default, and about 1.8 seconds with Argon2id | the attacker, a lot. It is what protects a phrase, which holds far fewer bits than a key file (@sec:rd-7) |
 
-Measured on an Intel Core Ultra 7 265 under Linux, on one core, with program 1.0.0 as the `ci` preset builds it:
+Measured on an Intel Core Ultra 7 265 under Linux (20 cores) as the `ci` preset builds it, the median of three runs, with a key file. On one core the program is bound to one core and starts no threads; on all cores it computes the tweaks ahead on four threads:
+
+| With a key file | One core | All cores |
+|---|---|---|
+| 1 MiB, to encrypt and to decrypt | 0.009 s and 0.008 s | 0.005 s and 0.004 s |
+| 16 MiB, to encrypt and to decrypt | 0.12 s and 0.095 s, about 140 and 177 MB/s | 0.063 s and 0.041 s, about 266 and 409 MB/s |
+| 16 MiB with the bitsliced AES code and the portable SHA-256 (`-DHAPPYAES_HW_AES=OFF -DHAPPYAES_HW_SHA=OFF`) | 0.73 s and 0.39 s | 0.56 s and 0.22 s |
+
+A phrase, measured with program 1.0.0 on the same machine (its Argon2 is the same and runs on one thread), and the size of the smallest file:
 
 | | Format 1.0.0 |
 |---|---|
-| 1 MiB with a key file, each way | 0.03 s |
-| 16 MiB with a key file, each way | 0.34 s, about 49 MB/s (0.80 s to encrypt and 0.90 s to decrypt with the bitsliced AES code, `-DHAPPYAES_HW_AES=OFF`) |
 | A phrase, default (Argon2i, 2 GiB, 6 passes, 4 lanes) | adds about 7.6 s |
 | A phrase with `argon2id` (2 GiB, 1 pass, 4 lanes) | adds about 1.8 s |
 | Peak memory with a phrase | 2.0 GiB |

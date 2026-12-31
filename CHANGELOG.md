@@ -10,10 +10,49 @@ the text of the GitHub Release (the skill make-release, `.github/skills/make-rel
 
 ## [Unreleased]
 
+The file format is unchanged: HappyAES 1.0.0. The bytes of a file do not depend on the CPU or on the number of
+threads, and files of every system open on every other.
+
+### Added
+
+- **SHA-256 on the SHA instructions of the CPU**: the SHA extensions on x86-64 and the ARMv8 Cryptography
+  Extensions on arm64, chosen when the program runs, with the portable code where the CPU has none. The CMake
+  option `HAPPYAES_HW_SHA` (ON) builds the code for them; `-DHAPPYAES_HW_SHA=OFF` builds the portable code only.
+- **Threads that compute the tweaks ahead**: for a file of 256 KiB or more, up to four threads, one fewer than
+  the CPUs that the process may use, compute the tweaks in chunks of 16 KiB while the main thread encrypts or
+  decrypts; none on one CPU. Each thread has a stack of its own, locked as far as the system allows, that it
+  wipes before it ends; it switches DIT on (arm64) and gets the access list of the main thread (Windows). The
+  tweaks are in locked memory that is wiped when the file is done.
+- **ThreadSanitizer**: the CMake option `HAPPYAES_TSAN`, the build `tsan` of `tools/check_local.sh` and the job
+  `tsan` of `build.yml`, which run the tests under it.
+- **Tests**: the portable SHA-256 against the SHA instructions (known answers, and random messages given whole
+  and in pieces); CBC with 0 to 7 threads against a plain CBC, and the number of threads; round trips of
+  300000 bytes and of 1 MiB; a residue scan of a file of 1 MiB that also looks for tweaks that the threads
+  computed; the interop case `binary-keyfile-1mib`; `ct_valgrind` and `ct_timing` with both implementations of
+  SHA-256, and `ct_valgrind` with threads.
+
+### Changed
+
+- **Speed**: 16 MiB with a key file take 0.12 s to encrypt and 0.095 s to decrypt on one core (140 and
+  177 MB/s), and 0.063 s and 0.041 s with the threads (266 and 409 MB/s), on an Intel Core Ultra 7 265 with
+  the AES and SHA instructions of the CPU, against 0.34 s each way with release 1.2.6. HMAC-SHA-256 pads the
+  last block in place.
+- **AES with the instructions of the CPU** encrypts one block alone in the chain of CBC encryption, and
+  decryption sends four blocks at a time through AES.
+- **Workflows**: the job `portable` of `build.yml` builds without the AES and the SHA instructions
+  (`-DHAPPYAES_HW_AES=OFF -DHAPPYAES_HW_SHA=OFF`); `constant-time.yml` also runs for a change of
+  `src/sha256*` or `src/platform*`. The branch report of `ct_branches` covers the code for the SHA
+  instructions and the ring of tweaks.
+
 ### Documentation
 
 - **The build of the book** stops on a reference that would be printed as `??`, as a range from a chapter to a
   section is; the two ends of a range are both chapters or both sections (doc/README.md).
+- **README.md, SECURITY.md, STRUCTURE.md, TESTING.md, ANALYSIS.md and VISUALIZATION.md**: the SHA
+  instructions, the threads, their tests, and the speeds measured with them (README.md section 2.5,
+  ANALYSIS.md sections 2.1 and 14).
+- **The book**: the diagram of the modules and that of the classes in the chapter on the structure of the
+  program are each in two parts, so that they are set large enough to read.
 
 ## [1.2.6] - 2026-12-26
 
