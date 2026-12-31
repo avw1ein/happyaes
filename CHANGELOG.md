@@ -10,6 +10,8 @@ the text of the GitHub Release (the skill make-release, `.github/skills/make-rel
 
 ## [Unreleased]
 
+## [1.2.7] - 2026-12-31
+
 The file format is unchanged: HappyAES 1.0.0. The bytes of a file do not depend on the CPU or on the number of
 threads, and files of every system open on every other.
 
