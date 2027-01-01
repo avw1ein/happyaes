@@ -10,6 +10,21 @@ the text of the GitHub Release (the skill make-release, `.github/skills/make-rel
 
 ## [Unreleased]
 
+## [1.3.0] - 2027-01-01
+
+The file format is unchanged: HappyAES 1.0.0. The code of the program is that of release 1.2.7, and files of
+every system open on every other.
+
+### Changed
+
+- **The Linux binaries are built with GCC 14 on Ubuntu 24.04**, and carry its C library, glibc 2.39. Building from
+  source takes the same compilers as release 1.2.7.
+- **Workflows**: the Linux jobs run on `ubuntu-24.04` and `ubuntu-24.04-arm` only and name their compiler, `g++-14`
+  or `clang++`; the release and the static builds of `build.yml` use `g++-14`.
+- **The local check list**: `tools/check_local.sh` has a static build with `g++-14` (`static-g++-14`) and the
+  constant-time builds with it at `-O0`, `-O2` and `-O3`, named `ct-g++-14-O0` and so on
+  ([TESTING.md](TESTING.md), section 1).
+
 ## [1.2.7] - 2026-12-31
 
 The file format is unchanged: HappyAES 1.0.0. The bytes of a file do not depend on the CPU or on the number of

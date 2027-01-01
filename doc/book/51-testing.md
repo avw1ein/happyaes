@@ -63,8 +63,8 @@ over the threads of the machine (`--jobs`). A run of `e2e`, of the QEMU builds a
 from phrases, 2 GiB of Argon2 each, so such a test run waits for a memory token: there are as many as the
 free memory holds at 2.5 GiB each (`--mem-gib`). The timing test runs last and alone. `--only ci,arm64`
 runs some builds, `--list` names them, `--no-timing` leaves the timing test out. Measured on the local
-machine (x86-64, 20 threads, 23 GiB free, commit d328e03): the 21 builds in 553 s, whose own times add up
-to 3696 s; the `tsan` build (541 s, its `e2e` the longest test) sets the time, and the timing test adds 12 s
+machine (x86-64, 20 threads, 18 GiB free, release 1.3.0): the 25 builds in 581 s, whose own times add up
+to 4915 s; the `tsan` build (562 s, its `e2e` the longest test) sets the time, and the timing test adds 19 s
 at the end. A build directory that an older
 CMake run made with another generator is deleted once (`rm -rf build/<dir>`): the presets use Ninja.
 
@@ -74,12 +74,13 @@ CMake run made with another generator is deleted once (`rm -rf build/<dir>`): th
 | `ci`, clang++ | `cmake --preset ci -B build/clang -DCMAKE_CXX_COMPILER=clang++ && cmake --build build/clang && ctest --test-dir build/clang --output-on-failure -V` | the other compiler |
 | portable AES and SHA-256 | `cmake --preset ci -B build/portable -DHAPPYAES_HW_AES=OFF -DHAPPYAES_HW_SHA=OFF && cmake --build build/portable && ctest --test-dir build/portable --output-on-failure -V` | the build without the code for the AES and the SHA instructions: the bitsliced AES and the portable SHA-256 run the whole suite, end to end and under the residue scan |
 | static, x86-64 | `cmake --preset ci -B build/static -DHAPPYAES_STATIC=ON && cmake --build build/static && ctest --test-dir build/static --output-on-failure -V` | the program as it is released, a static PIE; the preloaded scan is left out |
+| static, x86-64, GCC 14 | `cmake --preset ci -B build/static-g++-14 -DCMAKE_CXX_COMPILER=g++-14 -DHAPPYAES_STATIC=ON && cmake --build build/static-g++-14 && ctest --test-dir build/static-g++-14 --output-on-failure -V` | the same with the compiler of the Linux release (Debian and Ubuntu: `g++-14`) |
 | static, arm64 | `cmake --preset arm64 -B build/arm64-static -DHAPPYAES_STATIC=ON && cmake --build build/arm64-static && QEMU_LD_PREFIX=/usr/aarch64-linux-gnu ctest --test-dir build/arm64-static --output-on-failure -V` | the arm64 release binary |
 | sanitizers | `cmake --preset ci -B build/sanitize -DHAPPYAES_SANITIZE=ON && cmake --build build/sanitize && ctest --test-dir build/sanitize --output-on-failure -V` | AddressSanitizer and UndefinedBehaviorSanitizer over the whole `e2e`, without the residue scan and the address-space limit; Valgrind does not run a sanitized binary, so `ct_valgrind` is not built |
 | ThreadSanitizer | `cmake --preset ci -B build/tsan -DHAPPYAES_TSAN=ON && cmake --build build/tsan && ctest --test-dir build/tsan --output-on-failure -V` | the threads that compute tweaks ahead under ThreadSanitizer: the unit tests (0 to 7 threads) and the program in the whole `e2e`, without the residue scan and the address-space limit; `ct_valgrind` is not built; about 9 minutes |
 | fuzzer | `cmake --preset ci -B build/fuzz -DCMAKE_CXX_COMPILER=clang++ -DHAPPYAES_FUZZ=ON -DHAPPYAES_BUILD_TESTS=OFF && cmake --build build/fuzz && ctest --test-dir build/fuzz -R fuzz_parsers --output-on-failure -V` | `fuzz_parsers` and its control; no workflow runs it |
 | `debug` | `cmake --preset debug && cmake --build --preset debug && ctest --preset debug` | the Debug build: no optimisation, warnings are errors, no `_FORTIFY_SOURCE` |
-| constant time | `for cxx in g++ clang++; do for o in 0 2 3; do d=build/ct-$cxx-O$o; cmake --preset ci -B $d -DCMAKE_CXX_COMPILER=$cxx -DHAPPYAES_OPT_LEVEL=$o && cmake --build $d && ctest --test-dir $d -L constant-time --output-on-failure -V; done; done` | `ct_valgrind` and `ct_branches` with both compilers at `-O0`, `-O2` and `-O3` (@sec:te-5) |
+| constant time | `for cxx in g++ g++-14 clang++; do for o in 0 2 3; do d=build/ct-$cxx-O$o; cmake --preset ci -B $d -DCMAKE_CXX_COMPILER=$cxx -DHAPPYAES_OPT_LEVEL=$o && cmake --build $d && ctest --test-dir $d -L constant-time --output-on-failure -V; done; done` | `ct_valgrind` and `ct_branches` with the three compilers at `-O0`, `-O2` and `-O3` (@sec:te-5) |
 | Unicode | `tools/fetch_ucd.sh build/ucd && cmake --preset ci -B build/unicode -DHAPPYAES_REGENERATE_UNICODE=$PWD/build/ucd && cmake --build build/unicode && ctest --test-dir build/unicode -R unicode_check --output-on-failure` | `check_unicode`: needs the network once, for the files of unicode.org |
 | timing | `cmake --preset ci -B build/timing -DHAPPYAES_TIMING_TESTS=ON -DHAPPYAES_TIMING_SCALE=10 && cmake --build build/timing && ctest --test-dir build/timing -R ct_timing --output-on-failure -V` | `ct_timing` at scale 10, on an otherwise idle machine |
 | `arm64` | `cmake --preset arm64 && cmake --build --preset arm64 && ctest --preset arm64` | the arm64 build under QEMU user mode |

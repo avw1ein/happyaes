@@ -12,7 +12,7 @@ HappyAES is a one-person project with no independent review. Expect a reply, not
 
 ## What is supported
 
-Release 1.2.7 and `main`, on Linux, macOS and Windows, each on x86-64 and on arm64. The program reads and writes one file
+Release 1.3.0 and `main`, on Linux, macOS and Windows, each on x86-64 and on arm64. The program reads and writes one file
 format, format 1.0.0 (one AES-256 layer, CBC with a 128-bit tweak per block, HMAC-SHA-256, a
 256-bit key). The format does not change: a change to the bytes of a file or to their meaning is a
 format with a name and magic bytes of its own, announced in the [changelog](CHANGELOG.md), so a
@@ -131,7 +131,7 @@ Named, because the test machines cannot show them (details in [TESTING.md](TESTI
   BTI is enforced where the file carries the marker (QEMU enforces it, as an arm64 CPU with BTI
   does; whether the kernel maps the program `PROT_BTI` is not observed). The marker is in the file
   when every part of the program has BTI: in a build with a C library built for BTI, and not in the
-  release binary, whose static C library (that of Ubuntu 22.04) has none, and the `memfd_secret` mapping, which QEMU does not provide;
+  release binary, whose static C library (that of Ubuntu 24.04) has none, and the `memfd_secret` mapping, which QEMU does not provide;
 - error 7 under a limit on the address space on arm64: QEMU does not hold the guest to such a
   limit, so that test is skipped there;
 - the `memfd_secret` mapping of the 2 GiB table itself: the test machine has a lock limit far below
